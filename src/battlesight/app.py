@@ -25,7 +25,7 @@ gallery: lists the gallery and checks each photo against the rest.
 calibrate: lens calibration with the ChArUco sheet (tools/make_charuco.py).
 image-pipeline: runs all stages on saved photos, writes a JSON report and
 overlay images. Exit code 0 all stages passed, 1 a stage failed, 2 bad input.
-map: checks terrain map files (data/maps/) and draws each on an empty board
+map: checks terrain map files (data/terrain/<type>/maps/) and draws each on an empty board
 (--out). Exit code 0 all files good, 1 a file has an error, 2 a file is missing.
 """
 
@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tomllib
 import time
 from collections import Counter
 from pathlib import Path
@@ -46,8 +47,8 @@ from . import ident as idt
 from .bench import is_reference
 from .calib import CharucoFinder, TagDetector, calibrate_lens
 from .camera import DEFAULT_CAMERA_FILE, Camera, CameraSettings, ImageSource, parse_source
-from .config import CORNER_NAMES, DEFAULT_CONFIG, BoardConfig
-from .live import DEFAULT_REFERENCE, DISPLAY_WIDTH, BoardTracker, BoardWindow, FpsMeter, LiveSession, Notice, failed_stage, load_gallery, load_reference
+from .config import CORNER_NAMES, DEFAULT_CONFIG, DEFAULT_TERRAIN_ROOT, BoardConfig, remember_terrain, terrain_types
+from .live import DISPLAY_WIDTH, BoardTracker, BoardWindow, FpsMeter, LiveSession, Notice, TypeSwitch, default_reference, failed_stage, load_gallery, load_reference
 from .colors import CHARUCO_CORNER_COLOR, ENROLL_CANDIDATE_COLOR, ENROLL_FOUND_COLOR, STATUS_ERROR_COLOR, STATUS_HINT_COLOR, STATUS_OK_COLOR
 from .overlay import draw_bases, draw_crosshair, draw_text_banner, fit_to_width
 from .pipeline import SCHEMA_VERSION, BasesSearch, Pipeline, base_crops, bases_image, find_base_near
@@ -60,7 +61,15 @@ MAX_TEAMS = 2  # two teams play
 def _add_camera_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--source", default=None, help="camera index, stream URL such as http://PHONE-IP:8080/video, or scrcpy[:SERIAL] (Android phone over USB), for this run (default: saved in --camera-file, else 0)")
     p.add_argument("--camera-file", default=str(DEFAULT_CAMERA_FILE), help="camera settings and lens calibration (tools/list_cameras.py, calibrate)")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board TOML config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
+
+
+def _add_terrain_arg(p: argparse.ArgumentParser, types: list[str]) -> None:
+    p.add_argument("--terrain", default=None, choices=types, help="terrain type (default: the last choice of the live app)")
+
+
+def _load_config(args: argparse.Namespace) -> BoardConfig:
+    return BoardConfig.load(args.config, getattr(args, "terrain", None))
 
 
 def _add_gallery_args(p: argparse.ArgumentParser, required: bool) -> None:
@@ -167,15 +176,22 @@ def _gallery_teams(args: argparse.Namespace) -> list[str]:
 
 
 def cmd_live(args: argparse.Namespace) -> int:
-    cfg = BoardConfig.load(args.config)
+    cfg = _load_config(args)
     if not _check_teams(args):
         return 2
     cam = _open_image_source(args.image_source) if args.image_source else _open_camera(args)
     if cam is None:
         return 2
     # The saved reference is from the live camera: it does not fit another image.
-    reference = args.reference or (None if args.image_source else DEFAULT_REFERENCE)
-    session = LiveSession(cfg, args.camera, cam.size, args.team, args.gallery_root, reference, record_photos=not args.image_source)
+    start = cfg.type_id
+
+    def reference_of(type_id: str):
+        if args.reference and type_id == start:
+            return args.reference
+        return None if args.image_source else default_reference(type_id)
+
+    switch = TypeSwitch(lambda type_id: BoardConfig.load(args.config, type_id), reference_of, lambda type_id: remember_terrain(args.config, type_id))
+    session = LiveSession(cfg, args.camera, cam.size, args.team, args.gallery_root, reference_of(start), record_photos=not args.image_source, switch=switch)
     session.start_preload()  # the identification model loads while the window opens
     if args.state and not session.load_state(args.state):
         print(session.notice.current()[0], file=sys.stderr)
@@ -243,7 +259,7 @@ def _enroll_background(result, i: int) -> np.ndarray | None:
 
 
 def cmd_enroll(args: argparse.Namespace) -> int:
-    cfg = BoardConfig.load(args.config)
+    cfg = _load_config(args)
     args.team = [args.team]
     gallery = _load_gallery(args, cfg)
     if gallery is None:
@@ -308,7 +324,7 @@ def cmd_enroll(args: argparse.Namespace) -> int:
         print(f"{label}: {gallery.counts()[label]} photos")
         return 2 if errors else (0 if added else 1)
 
-    reference_path = Path(args.reference or DEFAULT_REFERENCE)
+    reference_path = Path(args.reference or default_reference(cfg.type_id))
     load_reference(pipe, reference_path)
     cam = _open_camera(args)
     if cam is None:
@@ -511,7 +527,7 @@ def cmd_enroll(args: argparse.Namespace) -> int:
 
 
 def cmd_gallery(args: argparse.Namespace) -> int:
-    cfg = BoardConfig.load(args.config)
+    cfg = _load_config(args)
     if not _check_teams(args):
         return 2
     gallery = _load_gallery(args, cfg)
@@ -610,7 +626,7 @@ def collect_images(inputs: list[str]) -> tuple[list[Path], list[str]]:
 
 
 def cmd_image_pipeline(args: argparse.Namespace) -> int:
-    cfg = BoardConfig.load(args.config)
+    cfg = _load_config(args)
     if not _check_teams(args):
         return 2
     # Keep stdout clean for the JSON report when it goes there.
@@ -721,10 +737,23 @@ def render_map(tmap, cfg: BoardConfig) -> np.ndarray:
     return img
 
 
+def _type_of_map(path: Path) -> str | None:
+    """The terrain type of a map file in `data/terrain/<type>/maps/`, else None."""
+    p = path.resolve()
+    if p.parent.name == "maps" and len(p.parents) > 2 and p.parents[2] == DEFAULT_TERRAIN_ROOT.resolve():
+        return p.parents[1].name
+    return None
+
+
 def cmd_map(args: argparse.Namespace) -> int:
     from .terrain import MapError, load_map, summary
 
-    cfg = BoardConfig.load(args.config)
+    try:
+        with open(args.config, "rb") as fh:
+            complete = "board" in tomllib.load(fh)  # a settings file with all values: no type file over it
+    except (OSError, ValueError) as exc:
+        print(f"error: settings file {args.config}: {exc}", file=sys.stderr)
+        return 2
     out_dir = Path(args.out) if args.out else None
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -736,8 +765,9 @@ def cmd_map(args: argparse.Namespace) -> int:
             missing += 1
             continue
         try:
+            cfg = BoardConfig.load(args.config, None if complete else _type_of_map(path))
             tmap = load_map(path, cfg)
-        except MapError as exc:
+        except (MapError, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             bad += 1
             continue
@@ -755,13 +785,15 @@ def main(argv: list[str] | None = None) -> int:
     # No command: the live app. Its options are on the main parser.
     _add_camera_args(parser)
     _add_gallery_args(parser, required=False)
-    parser.add_argument("--reference", default=None, metavar="FILE", help=f"empty-board photo: loaded at start, written by the e key (default: {DEFAULT_REFERENCE})")
+    parser.add_argument("--reference", default=None, metavar="FILE", help=f"empty-board photo: loaded at start, written by the e key (default: data/snapshots/<terrain type>/empty_board.png)")
     parser.add_argument("--state", default=None, metavar="FOLDER", help="restore a saved game state (a folder of data/saves, from the Save state button or an auto-save); this run saves a new auto-save")
     parser.add_argument("--image-source", default=None, metavar="FILE", help="use one image file instead of the camera, for debugging and tests")
     parser.set_defaults(func=cmd_live)
     sub = parser.add_subparsers(dest="command", metavar="command")
+    types = list(terrain_types())  # read the type files once for all subcommands
 
     p = sub.add_parser("enroll", help="add gallery photos of one operative")
+    _add_terrain_arg(p, types)
     _add_camera_args(p)
     p.add_argument("--team", required=True, help="team folder under --gallery-root")
     p.add_argument("--gallery-root", default=str(idt.DEFAULT_GALLERY_ROOT), help="folder with one folder per team")
@@ -780,8 +812,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_enroll)
 
     p = sub.add_parser("gallery", help="list the gallery and check each photo against the rest")
+    _add_terrain_arg(p, types)
     _add_gallery_args(p, required=True)
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board TOML config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
     p.set_defaults(func=cmd_gallery)
 
     p = sub.add_parser("calibrate", help="lens calibration with the ChArUco sheet")
@@ -791,8 +824,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_calibrate)
 
     p = sub.add_parser("image-pipeline", help="run all stages on saved photos")
+    _add_terrain_arg(p, types)
     p.add_argument("inputs", nargs="+", help="image files or folders of images")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board TOML config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
     p.add_argument("--camera-file", default=str(DEFAULT_CAMERA_FILE), help="camera settings with the lens calibration ([lens])")
     p.add_argument("--reference", default=None, metavar="FILE", help="empty-board photo (terrain, no operatives) from the same camera and light, for the bases stage")
     _add_gallery_args(p, required=False)
@@ -803,8 +837,8 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_image_pipeline)
 
     p = sub.add_parser("map", help="check terrain map files and draw them on an empty board")
-    p.add_argument("files", nargs="+", help="map files (data/maps/<terrain>/<layout>.toml)")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board TOML config (grid and [terrain] sizes)")
+    p.add_argument("files", nargs="+", help="map files (data/terrain/<type>/maps/<layout>.toml)")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML; the folder of a map file gives its terrain type")
     p.add_argument("--out", default=None, help="folder for <file>.png, the map drawn on an empty board")
     p.set_defaults(func=cmd_map)
     args = parser.parse_args(argv)

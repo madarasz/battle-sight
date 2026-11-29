@@ -19,7 +19,7 @@ from .test_live import SMALL_MAP, base_of, make_session, named, named_session, n
 
 def games(tmp_path, named):
     """A named snapshot with a layout and game values that differ from the defaults."""
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     set_wounds(tmp_path, {"Nob": 5, "Burna": 12})
     session, frame, state = named_session(tmp_path, named)
     session.dispatch("map.layout", name="Small")
@@ -37,7 +37,7 @@ def games(tmp_path, named):
 
 def fresh(tmp_path, named, **over) -> LiveSession:
     cfg, frame = named
-    return make_session(tmp_path / "again", cfg, frame, teams=("orks",), maps_root=tmp_path / "maps", gallery_root=tmp_path / "gallery", **over)
+    return make_session(tmp_path / "again", cfg, frame, teams=("orks",), terrain_root=tmp_path / "terrain", gallery_root=tmp_path / "gallery", **over)
 
 
 # --- the guard: no state attribute without a decision ---------------------------------

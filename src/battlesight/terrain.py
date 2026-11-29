@@ -1,13 +1,13 @@
 """Terrain map files: walls, pillars, openings, objectives, teleporters, zones, light terrain.
 
-A map file (`data/maps/<terrain>/<layout>.toml`) holds one layout of a
+A map file (`data/terrain/<type>/maps/<layout>.toml`) holds one layout of a
 terrain type. An agent writes it from a photo of the layout card (skill
 `record-map`). Points are grid intersections `at = [col, row]` (steps of 0.5)
 or board mm `at_mm = [x, y]`. `load_map` checks the file and turns all points
 into board mm. `shapes` gives the footprints on the board for the overlay,
-with the sizes of `[terrain]` in `data/board.toml`. No window, no camera.
+with the sizes of `[terrain]` in the terrain type file. No window, no camera.
 
-A piece file (`data/terrain/<folder>/<key>.toml`, skill `record-terrain`)
+A piece file (`data/terrain/<type>/pieces/<key>.toml`, skill `record-terrain`)
 holds the real outline of one light terrain piece: a polygon in the piece
 frame (origin = centre of its bounding box, x = long side).
 With a piece file, `shapes` gives that polygon in place of the card symbol,
@@ -24,14 +24,12 @@ from typing import Any
 
 import numpy as np
 
-from .config import BoardConfig
+from .config import DEFAULT_TERRAIN_ROOT, BoardConfig
 
-DEFAULT_MAPS_ROOT = Path(__file__).resolve().parents[2] / "data" / "maps"
-DEFAULT_PIECES_ROOT = Path(__file__).resolve().parents[2] / "data" / "terrain"
 SCHEMA = 1
 PIECE_SCHEMA = 1
 OPENINGS = ("none", "hatchway", "breach")
-WALL_KEY = re.compile(r"[AB][1-9][0-9]?$")
+WALL_KEY = re.compile(r"[A-Z][1-9][0-9]?$")
 LIGHT_EDGE_TOL_MM = 1.0  # light terrain may stick out of the board this much (it touches the edge)
 
 
@@ -43,10 +41,10 @@ class MapError(ValueError):
 class Wall:
     start: tuple[float, float]  # board mm, pillar centre
     end: tuple[float, float]
-    grids: int  # length in grid sections: 2 = A wall, 1 = B wall
+    grids: int  # length in grid sections, by the key letter (`cfg.terrain_wall_keys`)
     opening: str = "none"
     opening_at: tuple[float, float] | None = None  # board mm, centre of the opening
-    key: str = ""  # wall element on the card: A1..A4 (2 grid), B1..B4 (1 grid)
+    key: str = ""  # wall element on the card, for example A1 or B3
 
 
 @dataclass(frozen=True)
@@ -224,10 +222,11 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
             raise MapError(f"{grid.where}: must be horizontal or vertical")
         grids = max(dx, dy)
         key = entry.get("key")
-        if not isinstance(key, str) or not WALL_KEY.match(key):
+        wall_keys = dict(cfg.terrain_wall_keys)
+        if not isinstance(key, str) or not WALL_KEY.match(key) or key[0] not in wall_keys:
             raise MapError(f"{grid.where}: key must be the wall label of the card, for example \"A1\" or \"B3\", not {key!r}")
         grid.where = f"{name}: wall {k + 1} ({key})"
-        wanted = 2 if key[0] == "A" else 1
+        wanted = wall_keys[key[0]]
         if abs(grids - wanted) > 1e-6:
             raise MapError(f"{grid.where}: an {key[0]} wall is {wanted} grid long, not {grids:g}")
         opening = entry.get("opening", False)
@@ -341,7 +340,7 @@ def _place_opening(w: Wall, pillars, where: str, grid: _Grid, cfg: BoardConfig) 
     inner = sorted(t for t in (_on_wall(w, p) for p in pillars) if t is not None and 0.01 < t < 0.99)
     if inner and any(abs(t - 0.5) > 0.01 for t in inner):
         raise MapError(f"{where}: a pillar inside a wall must be at the wall middle")
-    middle = w.key.startswith("A") and w.key not in cfg.terrain_no_middle_pillar
+    middle = w.grids == 2 and w.key not in cfg.terrain_no_middle_pillar
     if middle and not inner:
         raise MapError(f"{where}: an {w.key} wall has a pillar at its middle {_grid_text(_mid(w), grid)}: add it to pillars")
     if not middle and inner:
@@ -441,12 +440,17 @@ def load_pieces(folder: str | Path) -> tuple[dict[str, Piece], list[str]]:
     return pieces, problems
 
 
-def pieces_for(tmap: TerrainMap, root: str | Path = DEFAULT_PIECES_ROOT) -> tuple[dict[str, Piece], list[str]]:
-    """The piece files of the terrain type of a map: the folder under
-    `root` with the name of the folder of the map file."""
+def pieces_for(tmap: TerrainMap, root: str | Path = DEFAULT_TERRAIN_ROOT) -> tuple[dict[str, Piece], list[str]]:
+    """The piece files of the terrain type of a map (`<root>/<type>/pieces/`):
+    the type is the folder that holds the `maps` folder of the map file."""
     if tmap.path is None:
         return {}, []
-    return load_pieces(Path(root) / tmap.path.parent.name)
+    return load_pieces(pieces_folder(root, tmap.path.parent.parent.name))
+
+
+def pieces_folder(root: str | Path, type_id: str) -> Path:
+    """The folder of the piece files of a terrain type."""
+    return Path(root) / type_id / "pieces"
 
 
 def write_piece(path: str | Path, piece: Piece, source: str = "") -> None:
@@ -471,14 +475,15 @@ class MapEntry:
     terrain: str
     name: str
     path: Path
+    type_id: str = ""  # folder of the terrain type
 
 
-def list_maps(root: str | Path = DEFAULT_MAPS_ROOT) -> tuple[list[MapEntry], list[str]]:
-    """All map files under `root` (`<root>/<folder>/*.toml`), sorted by terrain
+def list_maps(root: str | Path = DEFAULT_TERRAIN_ROOT) -> tuple[list[MapEntry], list[str]]:
+    """All map files under `root` (`<root>/<type>/maps/*.toml`), sorted by terrain
     type and name, and a problem text for each file that cannot be read. Only
     `name` and `terrain` are read here; `load_map` checks the rest."""
     entries, problems = [], []
-    for path in sorted(Path(root).glob("*/*.toml")):
+    for path in sorted(Path(root).glob("*/maps/*.toml")):
         try:
             with path.open("rb") as fh:
                 raw = tomllib.load(fh)
@@ -488,7 +493,7 @@ def list_maps(root: str | Path = DEFAULT_MAPS_ROOT) -> tuple[list[MapEntry], lis
         except (OSError, ValueError, KeyError) as exc:
             problems.append(f"{path.name}: {exc}")
             continue
-        entries.append(MapEntry(terrain.strip(), name.strip(), path))
+        entries.append(MapEntry(terrain.strip(), name.strip(), path, path.parent.parent.name))
     entries.sort(key=lambda e: (e.terrain, e.name))
     return entries, problems
 

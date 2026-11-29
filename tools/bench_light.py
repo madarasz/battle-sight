@@ -1,6 +1,6 @@
 """Benchmark the light terrain search on photos with a <name>.light.json.
 
-    uv run tools/bench_light.py [PATH ...] [--config data/board.toml]
+    uv run tools/bench_light.py [PATH ...] [--config data/settings.toml]
                                 [--pieces data/terrain] [-v]
 
 PATH: photos or folders (default tests/images). Only photos with a
@@ -54,18 +54,20 @@ def truth_file(photo: Path) -> Path:
 
 
 @lru_cache(maxsize=2)
-def top_down(photo: str, config: str) -> np.ndarray | None:
+def top_down(photo: str, config: str, terrain: str, terrain_root: str) -> np.ndarray | None:
     """The top-down bases image of the photo (as the live app searches)."""
     frame = cv2.imread(photo)
-    result = Pipeline(BoardConfig.load(config), "bases").analyze(frame, until="bases")
+    result = Pipeline(BoardConfig.load(config, terrain, terrain_root), "bases").analyze(frame, until="bases")
     return result.scratch.get("bases_image")
 
 
 def run_job(job: tuple) -> tuple:
     """One click or one card search. Returns (job, key or confirmed, centre or None)."""
     kind, photo, config, pieces_dir, key, point = job
-    cfg = BoardConfig.load(config)
-    image = top_down(photo, config)
+    type_dir = Path(pieces_dir).parent  # <root>/<type>/pieces
+    terrain, terrain_root = type_dir.name, str(type_dir.parent)
+    cfg = BoardConfig.load(config, terrain, terrain_root)
+    image = top_down(photo, config, terrain, terrain_root)
     pieces, _ = ter.load_pieces(Path(pieces_dir))
     origin = (-BASES_MARGIN_MM, -BASES_MARGIN_MM)
     if kind == "click":
@@ -95,8 +97,8 @@ def jobs_for(photo: Path, truth: dict, config: str, pieces_dir: str, keys: list[
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("paths", nargs="*", help=f"photos or folders (default {DEFAULT_PHOTOS.relative_to(ROOT)})")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board config")
-    p.add_argument("--pieces", default=str(ROOT / "data" / "terrain"), metavar="DIR", help="folder with one folder of piece files per terrain")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
+    p.add_argument("--pieces", default=str(ROOT / "data" / "terrain"), metavar="DIR", help="folder with one folder per terrain type (its pieces/ has the piece files)")
     p.add_argument("-v", "--verbose", action="store_true", help="one line per miss, wrong key and false find")
     args = p.parse_args(argv)
 
@@ -108,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     for photo in photos:
         try:
             truth = json.loads(truth_file(photo).read_text())
-            pieces_dir = Path(args.pieces) / truth["terrain"]
+            pieces_dir = ter.pieces_folder(args.pieces, truth["terrain"])
             keys = sorted(ter.load_pieces(pieces_dir)[0])
         except (OSError, ValueError, KeyError) as e:
             print(f"{truth_file(photo)}: {e}", file=sys.stderr)

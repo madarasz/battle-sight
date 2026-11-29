@@ -1,6 +1,6 @@
 """Click the ground truth of the bases on a test photo.
 
-    uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/board.toml] [--prefill] [--team NAME ...]
+    uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/settings.toml] [--prefill] [--team NAME ...]
 
 Shows the top-down bases image (bases.px_per_mm, nominal lens). Writes
 <name>.bases.json (schema 2) next to the photo, with --team also the operative
@@ -773,14 +773,15 @@ def main(argv: list[str] | None = None) -> int:
 
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("photo", help="test photo; writes <name>.bases.json next to it")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
+    p.add_argument("--terrain", default=None, help="terrain type folder (default: the last choice of the live app)")
     p.add_argument("--prefill", action="store_true", help="show the detections as proposals (a = accept)")
     p.add_argument("--team", nargs="+", default=None, metavar="NAME", help="teams on the photo, folders in data/teams: turns on the n key (assign an operative), writes <name>.ident.json")
     p.add_argument("--display-width", type=int, default=1600, help="window width in pixels")
     p.add_argument("--display-height", type=int, default=950, help="window height in pixels")
     args = p.parse_args(argv)
     try:
-        cfg = BoardConfig.load(args.config)
+        cfg = BoardConfig.load(args.config, args.terrain)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

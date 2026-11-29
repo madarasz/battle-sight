@@ -1,12 +1,12 @@
 ---
 name: record-terrain
-description: Record the real footprint outline of one light terrain piece (Tomb World C1..C5) from a photo of its underside into a Battle Sight piece file in data/terrain/<terrain>/. Use when the user gives a photo of the bottom of a terrain piece and asks to record, save or create its outline, footprint or geometry.
+description: Record the real footprint outline of one light terrain piece (Tomb World C1..C5) from a photo of its underside into a Battle Sight piece file in data/terrain/<terrain>/pieces/. Use when the user gives a photo of the bottom of a terrain piece and asks to record, save or create its outline, footprint or geometry.
 ---
 
 # Record a light terrain piece from a photo of its underside
 
 You look at a photo of the underside of one piece and write one piece file:
-`data/terrain/tomb-world/<key>.toml`. You trace the outline by eye. The
+`data/terrain/tomb-world/pieces/<key>.toml`. You trace the outline by eye. The
 helper `outline.py` in this folder shows the photo with pixel coordinates
 and does the mathematics (scale, mirror, piece frame). Do not write the
 piece file by hand. Format reference: `docs/cli.md`, "Light terrain pieces".
@@ -102,7 +102,7 @@ All commands from the repository root. Put work files in the scratchpad or a tem
    mirror image of the photo. Check that it is the mirror image, that the
    shape has no crossed lines, and the sizes.
 9. Check that the app accepts the file:
-   `uv run python -c "from battlesight import terrain as t; print(t.load_pieces('data/terrain/tomb-world'))"`
+   `uv run python -c "from battlesight import terrain as t; print(t.load_pieces('data/terrain/tomb-world/pieces'))"`
    The problem list must be empty.
 
 ## Report

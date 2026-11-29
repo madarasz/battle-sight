@@ -6,18 +6,22 @@ Design rule: walls and openings are not detected. Each layout is a map file, wri
 
 ## Map files (terrain.py)
 
-- `data/maps/<terrain>/<layout>.toml` (committed), written by an agent from a layout card photo with the skill `record-map` (reading rules there).
+- `data/terrain/<type>/maps/<layout>.toml` (committed; types: `tomb-world`, `gallowdark`), written by an agent from a layout card photo with the skill `record-map` (reading rules there).
 - `load_map` / `parse_map` check the file (`MapError`) and turn grid points `[col, row]` (0.5 steps) or `at_mm` into board mm.
-- Walls: each wall has its card `key` (A = 2 grid, B = 1 grid; A walls except `[terrain] no_middle_pillar` have a middle pillar) and `opening = true|false` (breach on `[terrain] breach_walls`, else hatchway); an opening sits at the centre between two pillars (`opening_at` picks the half of an A wall with a middle pillar).
+- Walls: each wall has its card `key` (letters and lengths in `[terrain] wall_keys`; 2-grid walls except `[terrain] no_middle_pillar` have a middle pillar) and `opening = true|false` (breach on `[terrain] breach_walls`, else hatchway); an opening sits at the centre between two pillars (`opening_at` picks the half of an A wall with a middle pillar).
 - Light terrain `[[light]]` (`C1`..`C5`, `at` / `at_mm`, `long = "x"|"y"`, sizes in `[terrain] light_mm`, card-symbol footprint) is drawn only: not in `walls.obstacles`, no effect on measurement or movement.
-- `shapes` gives footprints with the `[terrain]` sizes of `data/board.toml`; `overlay.draw_terrain` draws them.
+- `shapes` gives footprints with the `[terrain]` sizes of `terrain.toml` of the type; `overlay.draw_terrain` draws them.
 - Command `map` checks and draws files.
+
+## Terrain type switch (live.py)
+
+`TypeSwitch` (from `app.cmd_live`) gives the config, reference path and memory of a type. `_set_terrain_type` is the action (second choice when `positions` or `last_positions` are not empty, `state["terrain_pending"]`); `_switch_type` loads without asking (also `state.apply`, before the reference); `_use_config` builds again all that holds the config. A new object that keeps `cfg` must be built there. Without a `TypeSwitch` (tests) only maps and pieces change.
 
 ## Piece files (terrain.py)
 
-- `data/terrain/<map folder>/<key>.toml` (`Piece`: real outline in the piece frame, origin = bounding box centre, x = long side; no height: the search and the cover use the footprint only). Images are git-ignored.
+- `data/terrain/<type>/pieces/<key>.toml` (`Piece`: real outline in the piece frame, origin = bounding box centre, x = long side; no height: the search and the cover use the footprint only). Images are git-ignored.
 - Written by an agent from a photo of the underside of the piece with the skill `record-terrain`. The agent traces the rim in photo pixels; its helper `outline.py` shows the photo with a pixel grid and `to_piece` gives the frame angle (best fit of length : width within 20 degrees of the photo axes, not a minimum area rectangle), one scale from the measured length and width, the mirror to the view from above, and the piece frame.
-- `pieces_for(map)` loads them; `shapes(map, cfg, pieces, poses)` puts the outline at `poses[k]` = (centre, angle; + = clockwise on the screen; `Shape.located`, drawn as a narrow line in the wall colour); without a pose the card symbol stays.
+- `pieces_for(map)` loads them (`pieces_folder(root, type)` = `<root>/<type>/pieces`); `shapes(map, cfg, pieces, poses)` puts the outline at `poses[k]` = (centre, angle; + = clockwise on the screen; `Shape.located`, drawn as a narrow line in the wall colour); without a pose the card symbol stays.
 - A missing piece file is not an error: the card symbol stays.
 
 ## Live actions for terrain

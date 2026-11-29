@@ -38,7 +38,7 @@ def near_color(pixels: np.ndarray, color, tol: int = 40) -> np.ndarray:
 
 def make_session(tmp_path, cfg, frame, **over) -> LiveSession:
     size = (frame.shape[1], frame.shape[0])
-    args = dict(gallery_root=tmp_path / "gallery", reference_path=tmp_path / "ref" / "empty.png", snapshot_dir=tmp_path / "snaps", maps_root=tmp_path / "maps", pieces_root=tmp_path / "terrain", saves_dir=tmp_path / "saves")
+    args = dict(gallery_root=tmp_path / "gallery", reference_path=tmp_path / "ref" / "empty.png", snapshot_dir=tmp_path / "snaps", terrain_root=tmp_path / "terrain", saves_dir=tmp_path / "saves")
     args.update(over)
     return LiveSession(cfg, CameraSettings(), size, **args)
 
@@ -933,7 +933,7 @@ opening = true
 
 
 def write_map(root, folder="test-world", file="small.toml", text=SMALL_MAP):
-    path = root / folder / file
+    path = root / folder / "maps" / file
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
@@ -942,7 +942,7 @@ def write_map(root, folder="test-world", file="small.toml", text=SMALL_MAP):
 def test_map_layout_draws_terrain_and_toggles(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     plain = settled(session, frame)
     assert plain.state["terrain_types"] == ["Test World"] and plain.state["terrain_type"] == "Test World"
@@ -964,7 +964,7 @@ def test_map_layout_draws_terrain_and_toggles(tmp_path):
 def test_light_terrain_shows_with_the_layout(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps", text='schema = 1\nname = "Small"\nterrain = "Test World"\n[[light]]\nkey = "C1"\nat = [3, 3]\n')
+    write_map(tmp_path / "terrain", text='schema = 1\nname = "Small"\nterrain = "Test World"\n[[light]]\nkey = "C1"\nat = [3, 3]\n')
     session = make_session(tmp_path, cfg, frame)
     plain = settled(session, frame)
     session.dispatch("map.layout", name="Small")
@@ -977,7 +977,7 @@ def test_light_terrain_shows_with_the_layout(tmp_path):
 def test_bad_map_file_gives_a_notice_not_a_stop(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps", text=SMALL_MAP.replace("to = [4, 2]", "to = [4, 3]"))
+    write_map(tmp_path / "terrain", text=SMALL_MAP.replace("to = [4, 2]", "to = [4, 3]"))
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     live = session.step(frame)
@@ -992,7 +992,7 @@ ZONE = '\n[[zone]]\nname = "grey"\nfrom = [0, 0]\nto = [4, 2]\n'
 def test_drop_zones_are_off_until_turned_on(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps", text=SMALL_MAP + ZONE)
+    write_map(tmp_path / "terrain", text=SMALL_MAP + ZONE)
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     walls = settled(session, frame)
@@ -1014,7 +1014,7 @@ ACTIONS_BY_ID = {a.id: a for a in ACTIONS}
 def test_terrain_keys_are_off_until_turned_on(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     plain = settled(session, frame)
@@ -1033,7 +1033,7 @@ def opening_px(session) -> tuple[float, float]:
 def test_click_selects_a_hatchway_in_live_and_snapshot(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     plain = settled(session, frame)
@@ -1069,7 +1069,7 @@ def test_click_selects_a_hatchway_in_live_and_snapshot(tmp_path):
 def test_selected_opening_shows_its_ranges_and_the_bases_near_it(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     settled(session, frame)
@@ -1153,7 +1153,7 @@ def test_names_inside_put_the_name_in_the_middle_of_the_base():
 def test_minimap_needs_a_layout_and_is_off_at_the_start(tmp_path):
     cfg = ident_cfg()
     frame, _ = render_board(cfg)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     live = settled(session, frame)
     assert live.state["minimap"] is False and not ACTIONS_BY_ID["view.minimap"].enabled(live.state)
@@ -1183,7 +1183,7 @@ def test_minimap_needs_a_layout_and_is_off_at_the_start(tmp_path):
 
 def test_minimap_shows_named_bases_and_takes_clicks(tmp_path, named):
     set_wounds(tmp_path, {"Nob": 5})
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session, frame, state = named_session(tmp_path, named)
     session.dispatch("map.layout", name="Small")
     session.dispatch("view.minimap")
@@ -1207,7 +1207,7 @@ def test_minimap_shows_named_bases_and_takes_clicks(tmp_path, named):
 
 
 def test_view_radio_buttons_show_live_snapshot_or_minimap(tmp_path, named):
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session, frame, state = named_session(tmp_path, named)
     radios = [ACTIONS_BY_ID[f"view.{m}"] for m in ("live", "snapshot", "minimap")]
     assert all(a.radio and a.control for a in radios) and not ACTIONS_BY_ID["snapshot.back"].control
@@ -1248,7 +1248,7 @@ def test_snapshot_radio_with_no_snapshot_pauses_the_video(tmp_path):
 
 
 def test_minimap_off_gives_the_snapshot_its_own_scale_again(tmp_path, named):
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session, frame, state = named_session(tmp_path, named)
     session.dispatch("view.top_down")  # the snapshot as the camera frame
     before = session.step(frame)
@@ -1362,7 +1362,7 @@ def test_wounds_need_a_named_base(tmp_path):
 def test_hatchway_opens_and_closes_and_a_new_layout_closes_it(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Small")
     closed = settled(session, frame)
@@ -1408,7 +1408,7 @@ def wall_session(tmp_path):
     """Bases snapshot on the layout `Wall`; indexes of Nob and Burna."""
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps", file="wall.toml", text=WALL_MAP)
+    write_map(tmp_path / "terrain", file="wall.toml", text=WALL_MAP)
     session = make_session(tmp_path, cfg, frame)
     session.dispatch("map.layout", name="Wall")
     settled(session, frame)
@@ -1421,7 +1421,7 @@ def wall_session(tmp_path):
 def test_measure_around_walls_is_on_with_a_layout_and_off_without(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps", file="wall.toml", text=WALL_MAP)
+    write_map(tmp_path / "terrain", file="wall.toml", text=WALL_MAP)
     session = make_session(tmp_path, cfg, frame)
     action = ACTIONS_BY_ID["measure.walls"]
     s = session.state()
@@ -1592,9 +1592,9 @@ at_mm = [300, 300]
 def test_shoot_at_light_terrain_gives_cover_not_obscured(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps", file="light.toml", text=LIGHT_MAP)
+    write_map(tmp_path / "terrain", file="light.toml", text=LIGHT_MAP)
     pentagon = np.array([[-20, -20], [20, -20], [20, 20], [0, 25], [-20, 20]], float)
-    folder = tmp_path / "terrain" / "test-world"
+    folder = tmp_path / "terrain" / "test-world" / "pieces"
     folder.mkdir(parents=True)
     ter.write_piece(folder / "C5.toml", ter.Piece("C5", ter.piece_frame(pentagon)))
     session = make_session(tmp_path, cfg, frame)
@@ -1648,8 +1648,8 @@ def light_session(tmp_path, layout=True, card="C1"):
     at = (ter.Piece("C1", PIECE_OUTLINE).at(PIECE_AT, PIECE_TURN) + 80.0) * 2.0  # the frame has 2 px per mm and 80 mm of table around the board
     cv2.fillPoly(mask, [np.rint(at).astype(np.int32)], 255, cv2.LINE_AA)
     frame[mask > 127] = pattern[mask > 127]
-    write_map(tmp_path / "maps", file="light.toml", text=FOUND_MAP.replace('key = "C1"', f'key = "{card}"'))
-    folder = tmp_path / "terrain" / "test-world"
+    write_map(tmp_path / "terrain", file="light.toml", text=FOUND_MAP.replace('key = "C1"', f'key = "{card}"'))
+    folder = tmp_path / "terrain" / "test-world" / "pieces"
     folder.mkdir(parents=True)
     ter.write_piece(folder / "C1.toml", ter.Piece("C1", PIECE_OUTLINE))
     session = make_session(tmp_path, cfg, frame)
@@ -1715,7 +1715,7 @@ def test_light_terrain_not_on_the_board_stays_as_on_the_card(tmp_path):
 def test_identify_terrains_needs_a_layout_with_a_piece_file(tmp_path):
     cfg = ident_cfg()
     frame = paint_board(cfg, GAME)
-    write_map(tmp_path / "maps", file="light.toml", text=LIGHT_MAP)
+    write_map(tmp_path / "terrain", file="light.toml", text=LIGHT_MAP)
     session = make_session(tmp_path, cfg, frame)
     state = settled(session, frame).state
     assert state["light_can_locate"] is False and not ACTIONS_BY_ID["view.light"].enabled(state)  # no layout
@@ -1855,7 +1855,7 @@ def test_locate_terrain_with_no_piece_there_changes_nothing(tmp_path, capsys):
 
 def test_locate_terrain_needs_a_clear_winner(tmp_path, capsys):
     session, frame = light_session(tmp_path, layout=False)
-    ter.write_piece(tmp_path / "terrain" / "test-world" / "C2.toml", ter.Piece("C2", PIECE_OUTLINE))  # a second piece with the same outline
+    ter.write_piece(tmp_path / "terrain" / "test-world" / "pieces" / "C2.toml", ter.Piece("C2", PIECE_OUTLINE))  # a second piece with the same outline
     session._read_pieces()
     settled(session, frame)
     s = locate_at(session, frame, PIECE_AT)
@@ -1892,7 +1892,7 @@ def test_locate_terrain_stops_with_esc_and_needs_a_piece_file(tmp_path):
 
     cfg = ident_cfg()
     bare = paint_board(cfg, GAME)
-    write_map(tmp_path / "other" / "maps", file="light.toml", text=LIGHT_MAP)
+    write_map(tmp_path / "other" / "terrain", file="light.toml", text=LIGHT_MAP)
     none = make_session(tmp_path / "other", cfg, bare)
     state = settled(none, bare).state
     assert state["light_files"] == [] and not ACTIONS_BY_ID["light.locate_at"].enabled(state)
@@ -2065,7 +2065,7 @@ def test_dead_operatives_are_in_no_melee(tmp_path):
 
 
 def test_objective_arrows_need_a_layout(tmp_path):
-    write_map(tmp_path / "maps", file="objective.toml", text=OBJECTIVE_MAP)
+    write_map(tmp_path / "terrain", file="objective.toml", text=OBJECTIVE_MAP)
     session, frame, index = close_session(tmp_path)
     without = session.step(frame)
     assert without.state["control"]["objectives"] == []

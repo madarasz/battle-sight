@@ -31,7 +31,7 @@ work, one change at a time, each checked with the benchmark (section 11).
   `score_truth` (the done test).
 - `src/battlesight/pipeline.py`: stage `ident`. It reads the bases of the
   `bases` stage, and puts `idents` in `scratch`.
-- `data/board.toml` `[ident]`: `model`, `crop_pad_mm`, `input_px`,
+- `data/settings.toml` `[ident]`: `model`, `crop_pad_mm`, `input_px`,
   `rotations`, `top_k`, `min_score`, `min_margin`, `mask`, `mask_threshold`,
   `mask_min_base`, `mask_max_fraction`.
 - Gallery: `data/teams/Deathwatch` and `data/teams/Raveners`, 5 operatives
@@ -45,7 +45,7 @@ work, one change at a time, each checked with the benchmark (section 11).
   | `tomb-world-4k-1.png` | reference | 10 |
   | `tomb-world-4k-2.png` | reference | 9 |
 
-- First baseline, `[ident]` values of `data/board.toml` (`input_px` 280,
+- First baseline, `[ident]` values of `data/settings.toml` (`input_px` 280,
   `mask` true):
 
   | Photo | Right | Wrong | Unknown | Wrong size | Missed | Accuracy | Naming accuracy |
@@ -183,7 +183,7 @@ content of each file in the team folders: gallery photos, `bg/` crops,
 ### 6.1 Command
 
 ```
-uv run tools/bench_ident.py [PATH ...] [--config data/board.toml]
+uv run tools/bench_ident.py [PATH ...] [--config data/settings.toml]
                             [--gallery-root data/teams] [--json FILE|-]
                             [--baseline FILE] [--write-baseline FILE] [-q]
 ```
@@ -191,7 +191,7 @@ uv run tools/bench_ident.py [PATH ...] [--config data/board.toml]
 | Option | Default | Meaning |
 |---|---|---|
 | `PATH` | `tests/images` | Photos or folders. Only photos with a `<name>.ident.json`. Skip `*.empty.*`. |
-| `--config` | `data/board.toml` | Board config. |
+| `--config` | `data/settings.toml` | Board config. |
 | `--gallery-root` | `data/teams` | Folder with one folder per team. |
 | `--json` | none | Write the report to a file or `-` (stdout; table then goes to stderr). |
 | `--baseline` | none | Compare with a baseline file. Exit 1 when a rule is worse (section 7). |

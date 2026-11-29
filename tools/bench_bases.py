@@ -1,6 +1,6 @@
 """Benchmark the bases stage on photos with ground truth.
 
-    uv run tools/bench_bases.py [PATH ...] [--config data/board.toml]
+    uv run tools/bench_bases.py [PATH ...] [--config data/settings.toml]
                                 [--mode auto|single|reference]
                                 [--set KEY=VALUE ...] [--sweep KEY=V1,V2,... ...]
                                 [--out out/bench] [--json FILE|-]
@@ -291,7 +291,8 @@ def sweep_table(rows: list[dict], holdout: list[str]) -> str:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("paths", nargs="*", help=f"photos or folders (default {DEFAULT_PHOTOS.relative_to(ROOT)})")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
+    p.add_argument("--terrain", default=None, help="terrain type folder (default: the last choice of the live app)")
     p.add_argument("--mode", choices=("auto", "single", "reference"), default="auto", help="auto: reference mode when <name>.empty.* exists")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override a [bases] key")
     p.add_argument("--sweep", action="append", default=[], metavar="KEY=V1,V2", help="run all combinations of these [bases] values")
@@ -317,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             print(msg, file=sys.stderr)
 
     try:
-        cfg = BoardConfig.load(args.config)
+        cfg = BoardConfig.load(args.config, args.terrain)
         overrides = parse_set(args.set)
         grid = parse_sweep(args.sweep)
         baseline = None

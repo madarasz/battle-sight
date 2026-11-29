@@ -167,11 +167,12 @@ class MapPicker(QWidget):
         self.layout_box.activated.connect(lambda i: self.dispatch("map.layout", name=None if i == 0 else self.layout_box.itemText(i)))
 
     def show_state(self, state: dict[str, Any]) -> None:
-        shown = (tuple(state["terrain_types"]), state["terrain_type"], tuple(state["map_layouts"]), state["map_layout"])
+        # `terrain_pending`: a choice that waits for a second one must show the current type again
+        shown = (tuple(state["terrain_types"]), state["terrain_type"], tuple(state["map_layouts"]), state["map_layout"], state.get("terrain_pending"))
         if shown == self.shown:
             return
         self.shown = shown
-        types, terrain, layouts, layout = shown
+        types, terrain, layouts, layout, _ = shown
         for box, items, current in ((self.terrain, types, terrain), (self.layout_box, (NO_LAYOUT, *layouts), layout or NO_LAYOUT)):
             box.blockSignals(True)
             box.clear()

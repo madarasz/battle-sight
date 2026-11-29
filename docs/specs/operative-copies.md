@@ -124,7 +124,7 @@ When a team is set, each type starts with `default_copies` copies in play (defau
 
 ## 7. Config
 
-New table `[copies]` in `data/board.toml`:
+New table `[copies]` in `data/settings.toml`:
 
 | Key | Default | Meaning |
 |---|---|---|

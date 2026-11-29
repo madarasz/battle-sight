@@ -52,21 +52,21 @@ The analysis always uses the full camera frame.
 
 ```
 uv run battlesight [--team NAME [NAME2]] [--gallery-root data/teams]
-                   [--reference data/snapshots/empty_board.png] [--state FOLDER]
+                   [--reference FILE] [--state FOLDER]
                    [--source S | --image-source FILE]
-                   [--camera-file data/camera.toml] [--config data/board.toml]
+                   [--camera-file data/camera.toml] [--config data/settings.toml]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--team` | all teams in `--gallery-root` | One or two team folders (two teams play). Labels are `<team>/<operative>`. More than two names: exit 2. Fills the two team lists of the window at start; the user can change them while the app runs (`team.set`). |
 | `--gallery-root` | `data/teams` | Folder with one folder per team. |
-| `--reference` | `data/snapshots/empty_board.png`. With `--image-source`: none. | Empty-board reference. Loaded at start when the file exists. The `e` key writes it. Git ignores the file (`data/snapshots/*.png`). |
+| `--reference` | `data/snapshots/<type>/empty_board.png`. With `--image-source`: none. | Empty-board reference. Loaded at start when the file exists. The `e` key writes it. Git ignores the file (`data/snapshots/**/*.png`). |
 | `--state` | none | Restore a saved game state: a folder of `data/saves` (Save state button or an auto-save). Teams, layout, openings, wounds, scores, turn, snapshot with names and the reference come back. See "Saved game state". |
 | `--source` | from the camera file, else `0` | Camera index (Camo, built-in camera), network stream URL (`http://...`, `rtsp://...`), or `scrcpy` / `scrcpy:SERIAL` (Android phone camera over USB, see "scrcpy source" below), for this run only. A stream and `scrcpy` are read on a background thread that keeps only the newest frame. See [setup.md](setup.md), step 4. |
 | `--image-source` | none | One image file to use instead of the camera, for debugging and tests. See "Image source" below. Not with `--source`, and not with a command. An image that the app cannot read: exit 2. |
 | `--camera-file` | `data/camera.toml` | Saved camera settings. A missing file is not an error: the built-in defaults apply (camera 0, 1920 x 1080, nominal 24 mm lens). |
-| `--config` | `data/board.toml` | Board and tag config. |
+| `--config` | `data/settings.toml` | General settings (see "Terrain types"). |
 
 ### Image source
 
@@ -460,7 +460,7 @@ with fewer than 2 copies in play) lists each copy in play with `label`, `name`,
 report and the `ident` stage give type labels only; the benchmarks compare
 type labels.
 
-`[copies]` in `data/board.toml`:
+`[copies]` in `data/settings.toml`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -485,7 +485,7 @@ model with `label`, `name`, `type_label`, `score`, `current`, `locked`,
 `auto` = false, then an `auto` = true row ("Auto model") for a type with
 variants.
 
-`[models]` in `data/board.toml`:
+`[models]` in `data/settings.toml`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -601,11 +601,31 @@ brings it back. There are no layout options: the defaults apply.
 - Auto-save: each action that reaches `LiveSession.dispatch` writes the state to `data/saves/autosave-<date>-<time>/`, except `board.hover` and `state.save` (`live.NO_AUTOSAVE`). The folder name comes from the app start, so each run has its own folder and writes the same one all run. A write problem is a notice (once), not an error. The files are written through a temporary file, `state.json` last.
 - Restore: `--state FOLDER` (a folder or its `state.json`). A bad state: exit 2 with the problem on stderr. A team or layout that is gone gives a notice and the restore goes on. The run writes its own new auto-save.
 - Git ignores `data/saves/*`.
-| `[map] layout` | | layout name of the last choice (`""` = none); written, not read at the start | none |
 
-The shell writes the `[map]` lines when the user chooses a terrain type or a
-layout in the `MapPicker` drop-down lists. At the next start it sends only
-the terrain type again: the app starts with no layout.
+### Terrain types
+
+Each folder `data/terrain/<type>/` is one terrain type: `terrain.toml`,
+`maps/` and `pieces/`. `data/settings.toml` holds the general values. The
+loader lays `terrain.toml` over it, key by key in each table, so a type can
+change any general value. An unknown table or key is an error.
+
+The live app has no option for the type: the "Terrain type" list selects it.
+A change loads the config, the maps, the pieces and the empty-board reference
+of the type, closes the snapshot and removes the board positions of the
+operatives. Teams, wounds and score stay. When the app has positions, the
+list needs the same choice a second time.
+
+The app writes the choice to `data/last-terrain` (git-ignored). Without this
+file, `default_terrain` of `data/settings.toml` applies.
+
+`--terrain TYPE` (`enroll`, `gallery`, `image-pipeline`,
+`tools/bench_bases.py`, `tools/bench_ident.py`, `tools/annotate_bases.py`):
+the type folder. Default: the last choice. `map` takes the type from the
+folder of the map file. `tools/bench_light.py` takes it from the
+`<photo>.light.json` file, and reads the type file in the `--pieces` folder.
+
+`--config FILE` names the settings file. A file with a `[board]` table holds
+all values, and then no type file is laid over it unless `--terrain` is given.
 
 The debug values come from `state["debug"]`: `tags`, `fit_max_mm`, `fps`
 (smoothed, of `LiveSession.step`) and `detect_ms` (tag detection of the last
@@ -665,7 +685,7 @@ same tag detection, drift monitor and board fit as the live app, so the view
 stays at the saved position while one or two cards are covered. `u` undoes the last crop, `v`
 changes the view (top-down or camera), `q` quits. `e` uses the current frame as the empty-board
 reference and writes it to `--reference` (default
-`data/snapshots/empty_board.png`, the file that the live app also uses). The
+`data/snapshots/<type>/empty_board.png`, the file that the live app also uses). The
 frame must pass `corners` and `rectify`, else the app keeps the old reference
 and says why. With a reference, each crop also gets a background crop: the same
 square of the empty board at `<operative>/bg/<crop name>`
@@ -782,7 +802,7 @@ use its file name as `PATH`.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--config` | `data/board.toml` | Board and tag config. |
+| `--config` | `data/settings.toml` | General settings (see "Terrain types"). |
 | `--camera-file` | `data/camera.toml` | Camera file. Only the lens (`focal_35mm`, `[lens]`) is used. The photo tests do not read it: they always use the nominal 24 mm lens. |
 | `--reference FILE` | none | Empty-board photo (terrain set up, no operatives) from the same camera and light. The `bases` stage then runs in reference mode for all images. An unreadable file, or one where `corners` or `rectify` fails, gives exit code 2. |
 | `--team NAME [NAME2]` | all teams | One or two gallery teams for the `ident` stage. Without it the command uses every team folder in `--gallery-root` (a folder with a `team.toml` or operative folders). An unreadable gallery, or more than two names, gives exit code 2. |
@@ -876,7 +896,7 @@ The `--json` report:
 ```json
 {
   "schema": 1,
-  "config": "data/board.toml",
+  "config": "data/settings.toml",
   "stages": ["corners", "rectify", "bases"],
   "reference": null,
   "teams": ["Raveners"],
@@ -1025,7 +1045,7 @@ identity stay separate: the stage only reads the bases of the `bases` stage.
    more grey, so scores can be higher than with full crops: `min_score` and
    `min_margin` are not tuned for masks yet.
 
-`[ident]` in `data/board.toml`:
+`[ident]` in `data/settings.toml`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -1036,7 +1056,7 @@ identity stay separate: the stage only reads the bases of the `bases` stage.
 | `top_k` | 3 | Gallery photos per operative in the score. |
 | `min_score` | 0.5 | Unknown under this score. |
 | `min_margin` | 0.03 | Unsure under this lead over the second name. |
-| `mask` | `false` (`true` in `data/board.toml`) | Use the mask of step 6. `false`: full crops only. A change embeds all crops again. |
+| `mask` | `false` (`true` in `data/settings.toml`) | Use the mask of step 6. `false`: full crops only. A change embeds all crops again. |
 | `mask_threshold` | 25.0 | Lab colour distance from the empty board that counts as foreground. |
 | `mask_min_base` | 0.25 | No mask under this changed part of the base disc. |
 | `mask_max_fraction` | 0.6 | No mask over this kept part of the crop circle. |
@@ -1113,7 +1133,7 @@ it) are not reported. Reference mode removes the static ones. Plan section
 9 has the results on the test photos. `tools/bench_bases.py` (below)
 measures them.
 
-`[bases]` in `data/board.toml`:
+`[bases]` in `data/settings.toml`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -1134,7 +1154,7 @@ measures them.
 ## Map grid
 
 The grid that `rectify` and the overlays draw depends on the map. Set it in
-the `[grid]` section of `data/board.toml`. All values are in board mm.
+the `[grid]` section of `terrain.toml` of the type. All values are in board mm.
 
 | Map | Grid | Config |
 |---|---|---|
@@ -1156,7 +1176,7 @@ and set the margin and sections or pitch.
 ## Terrain maps
 
 `terrain.py` reads map files: one layout of one terrain type per file, in
-`data/maps/<terrain folder>/<layout>.toml` (committed). An agent writes them
+`data/terrain/<type>/maps/<layout>.toml` (committed). An agent writes them
 from a photo of the layout card with the project skill
 `.claude/skills/record-map/` (reading rules there). No detection code.
 
@@ -1241,25 +1261,26 @@ more than 1 mm over the board edge.
 ### Shapes and `[terrain]` sizes
 
 `shapes(map, cfg)` gives the footprints in board mm, with the sizes of
-`[terrain]` in `data/board.toml`:
+`[terrain]` in `terrain.toml` of the type:
 
 | Key | Default | Shape |
 |---|---|---|
+| `wall_keys` | `{ A = 2, B = 1 }` | Wall key letters and their length in grid sections (1 or 2). |
 | `wall_mm` | `4.0` | Wall: rectangle pillar centre to pillar centre, this thick. |
 | `pillar_mm` | `13.0` | Pillar: square on the grid point. |
 | `wall_end_mm` | `6.5` | Wall end: `pillar_mm` across the wall, this along it, from the point away from the wall (it adds to the wall length). |
-| `hatchway_width_mm`, `hatchway_depth_mm` | `22.0`, `10.0` | Hatchway: at the opening centre, width along the wall. |
-| `breach_long_mm`, `breach_short_mm` | `35.0`, `28.0` | Breach point on a 2-grid (A1) or 1-grid (B2) wall, as thick as the wall. |
-| `objective_mm` | `40.0` | Objective marker diameter. |
+| `hatchway_width_mm`, `hatchway_depth_mm` | `31.0`, `10.0` | Hatchway: at the opening centre, width along the wall. |
+| `breach_long_mm`, `breach_short_mm` | `31.0`, `31.0` | Breach point on a 2-grid (A1) or 1-grid (B2) wall, as thick as the wall. |
+| `objective_mm` | `40.0` | Objective marker diameter. In `[markers]` of `data/settings.toml`. |
 | `breach_walls` | `["A1", "B2"]` | Wall keys whose opening is a breach point; the opening of another wall is a hatchway. |
 | `no_middle_pillar` | `["A2"]` | A walls with no pillar at the middle. |
-| `objective_range_mm` | `25.4` | Dashed circle this far from the marker edge (1 in), shape `objective_range`. |
+| `objective_range_mm` | `25.4` | Dashed circle this far from the marker edge (1 in), shape `objective_range`. In `[markers]`. |
 | `teleporter_mm` | `60.0` | Teleporter pad diameter. |
-| `light_mm` | `{ C1 = [81, 63, 16], C2 = [62, 46], C3 = [48, 48], C4 = [45, 45], C5 = [40, 40] }` | Light terrain: `[long, short]` or `[long, short, corner cut]` in mm. A corner cut gives an octagon. Shape `light` (half see-through dark fill), key `light_key`. |
+| `light_mm` | `{}` | Light terrain: `[long, short]` or `[long, short, corner cut]` in mm. A corner cut gives an octagon. Shape `light` (half see-through dark fill), key `light_key`. |
 
 ### Light terrain pieces
 
-A piece file `data/terrain/<folder>/<key>.toml` holds the real outline of
+A piece file `data/terrain/<type>/pieces/<key>.toml` holds the real outline of
 one light terrain piece (`<folder>` = the folder name of the map files, for
 example `tomb-world`). An agent writes it with the skill `record-terrain`.
 
@@ -1328,7 +1349,7 @@ piece (each owner paints differently):
    piece with much detail has edges everywhere; the median takes that
    level out.
 
-No parallax correction. `[light]` in `data/board.toml`:
+No parallax correction. `[light]` in `data/settings.toml`:
 
 | Key | Default | Use |
 |---|---|---|
@@ -1408,7 +1429,7 @@ of a shot uses the outline of a located piece, else the card symbol.
 ### `map` command
 
 ```bash
-uv run battlesight map data/maps/tomb-world/layout-6.toml --out out/maps/
+uv run battlesight map data/terrain/tomb-world/maps/layout-6.toml --out out/maps/
 ```
 
 Checks each file and prints its counts. With `--out`, writes
@@ -1473,7 +1494,7 @@ pass or fail. Use it to tune `[bases]` and to stop changes that make the
 result worse.
 
 ```
-uv run tools/bench_bases.py [PATH ...] [--config data/board.toml]
+uv run tools/bench_bases.py [PATH ...] [--config data/settings.toml]
                             [--mode auto|single|reference]
                             [--set KEY=VALUE ...] [--sweep KEY=V1,V2,... ...]
                             [--out out/bench] [--json FILE|-]
@@ -1484,7 +1505,7 @@ uv run tools/bench_bases.py [PATH ...] [--config data/board.toml]
 | Option | Default | Meaning |
 |---|---|---|
 | `PATH` | `tests/images` | Photos or folders. Only photos with a `<name>.bases.json` count. `<name>.empty.*` is a reference, not a photo. |
-| `--config` | `data/board.toml` | Board config. |
+| `--config` | `data/settings.toml` | Board config. |
 | `--mode` | `auto` | `auto`: reference mode when `<name>.empty.*` exists. `single`: never use the reference. `reference`: only photos with a reference. |
 | `--set` | none | Override a `[bases]` key for this run: `--set min_coverage=0.4 --set diameters_mm=32,40`. Unknown key or bad value: exit 2. A `diameters_mm` value (also in `--sweep`) turns off the roster of the photos: the search is then free over these sizes. |
 | `--sweep` | none | Run all combinations. Values split by `,`. For `diameters_mm` split the alternatives by `;`: `--sweep "diameters_mm=32,40;25,28,32,40,50"`. Prints one total row per combination, best `f1` first, then fewer `false`. The table, `bench.json` and the images are for the best one. A `px_per_mm` sweep makes a new bases image for each value (slow). |
@@ -1557,7 +1578,7 @@ gives numbers, not only the pass or fail of the done test. Use it to tune
 `[ident]` and to stop changes that make the names worse.
 
 ```
-uv run tools/bench_ident.py [PATH ...] [--config data/board.toml]
+uv run tools/bench_ident.py [PATH ...] [--config data/settings.toml]
                             [--gallery-root data/teams] [--json FILE|-]
                             [--baseline FILE] [--write-baseline FILE] [-q]
 ```
@@ -1565,7 +1586,7 @@ uv run tools/bench_ident.py [PATH ...] [--config data/board.toml]
 | Option | Default | Meaning |
 |---|---|---|
 | `PATH` | `tests/images` | Photos or folders. Only photos with a `<name>.ident.json` count. `<name>.empty.*` is a reference, not a photo. |
-| `--config` | `data/board.toml` | Board config. |
+| `--config` | `data/settings.toml` | Board config. |
 | `--gallery-root` | `data/teams` | Folder with one folder per team. The teams come from each `<name>.ident.json`. |
 | `--json` | none | Also write the report to a file, or `-` for stdout (the table then goes to stderr). |
 | `--baseline` | none | Compare with a baseline file. Exit 1 when a rule is worse (see [testing.md](testing.md), "Identification benchmark"). |
@@ -1628,7 +1649,7 @@ uv run tools/bench_ident.py --write-baseline tests/images/ident_baseline.json
 ## `tools/annotate_bases.py`: click the ground truth
 
 ```
-uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/board.toml] [--prefill] [--team NAME ...]
+uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/settings.toml] [--prefill] [--team NAME ...]
                                [--display-width 1600] [--display-height 950]
 ```
 
@@ -1741,7 +1762,7 @@ date = "2026-11-03 14:20:11"
 
 `CameraSettings` in `src/battlesight/camera.py` reads and writes it. The
 live commands and `image-pipeline` read the lens from it (`--camera-file`). The board
-config (`data/board.toml`) must not have a `[camera]` table: the app stops
+config (`data/settings.toml`) must not have a `[camera]` table: the app stops
 with an error that tells you to move it.
 
 

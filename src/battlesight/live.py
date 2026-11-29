@@ -40,7 +40,7 @@ from . import terrain as ter
 from . import walls
 from .calib import DriftMonitor, DriftReport, DriftStatus, TagDetector, board_corners_px, lens_for_frame
 from .camera import CameraSettings
-from .config import BoardConfig
+from .config import DEFAULT_TERRAIN_ROOT, BoardConfig, terrain_types
 from .colors import MEASURE_COLOR, MINIMAP_BACK_COLOR, MINIMAP_BOARD_COLOR, MOVE_MELEE_COLOR, NAME_SURE_COLOR, NO_TEAM_COLOR, POINTER_CROSS_COLOR, POINTER_CROSS_EDGE_COLOR, RANGE_ZONE_COLOR, SELECTED_COLOR, STATUS_ERROR_COLOR, STATUS_HINT_COLOR, STATUS_OK_COLOR, TEAM_COLORS
 from .overlay import draw_base_discs, draw_bases, draw_board_corners, draw_circle_mm, draw_dashed_circle_mm, draw_dead_marks, draw_dashed_outline_mm, draw_grid, draw_health_bars, draw_idents, draw_melee_sign, draw_objective_arrows, draw_move_mm, draw_move_trail_mm, draw_outline_mm, draw_path_mm, draw_range_mm, draw_rim_line, draw_tags, draw_targeting_mm, draw_terrain, fit_to_width, frame_scale, style_scale
 from .pipeline import BASES_MARGIN_MM, Pipeline, base_crops, bases_config, bases_image, find_base_near
@@ -49,6 +49,20 @@ from .rectify import fit_view, mm_to_rect, rect_transform, warp_board
 MAX_RING_IN = 12  # longest ring and measured distance, in inches
 SNAPSHOT_DIR = Path(__file__).resolve().parents[2] / "data" / "snapshots"
 DEFAULT_REFERENCE = SNAPSHOT_DIR / "empty_board.png"
+
+
+def default_reference(type_id: str) -> Path:
+    """The empty-board photo of a terrain type ("" = a config that holds all values)."""
+    return SNAPSHOT_DIR / type_id / "empty_board.png" if type_id else DEFAULT_REFERENCE
+
+
+@dataclass(frozen=True)
+class TypeSwitch:
+    """What a change of the terrain type needs from the run."""
+
+    load: Callable[[str], BoardConfig]  # type folder -> its config
+    reference: Callable[[str], Path | str | None]  # type folder -> empty-board file; None: no load, no save
+    remember: Callable[[str], None] = lambda type_id: None  # keep the choice for the next start
 SAVES_DIR = Path(__file__).resolve().parents[2] / "data" / "saves"  # saved game states; the auto-save folders are here too
 NO_AUTOSAVE = frozenset({"board.hover", "state.save"})  # every other action that reaches `dispatch` saves the state
 DISPLAY_WIDTH = 1600  # image width in the windows; the windows can be resized
@@ -468,16 +482,15 @@ class LiveSession:
         snapshot_dir: Path = SNAPSHOT_DIR,
         display_width: int = DISPLAY_WIDTH,
         clock: Callable[[], float] = time.monotonic,
-        maps_root: Path | str = ter.DEFAULT_MAPS_ROOT,
-        pieces_root: Path | str = ter.DEFAULT_PIECES_ROOT,
+        terrain_root: Path | str = DEFAULT_TERRAIN_ROOT,
+        switch: TypeSwitch | None = None,  # None: a type change keeps the config
         saves_dir: Path | str | None = None,
         autosave: bool = True,
         record_photos: bool = True,
     ):
-        self.cfg = cfg
-        self.board = BoardTracker(cfg, camera, frame_size)
-        self.lens = self.board.lens
-        self.pipe = Pipeline(cfg, None, camera)
+        self.camera_settings, self.frame_size = camera, frame_size
+        self.switch = switch
+        self._build_for(cfg)
         self.reference_path = None if reference_path is None else Path(reference_path)  # None: no load, no save
         self.snapshot_dir = Path(snapshot_dir)
         self.reference_frame: np.ndarray | None = None  # the empty-board photo of the reference; a saved state keeps it
@@ -489,8 +502,6 @@ class LiveSession:
         self._save_cache: dict[str, Any] = {}
         self._save_problem: str | None = None
         self.ui_layout: str | None = None  # name of the front end layout; the front end sets it, a saved state keeps it
-        self.detector = self.board.detector
-        self.monitor = self.board.monitor
         self.win = BoardWindow(cfg, display_width)
         self.clock = clock
         self.notice = Notice(clock=clock)
@@ -543,8 +554,9 @@ class LiveSession:
         self._wall_path: tuple[Any, Any] | None = None  # last path around walls, with its key
         self._wall_range: tuple[Any, Any] | None = None  # last range area, with its key
         self._ring_bases: tuple[Any, list[int]] | None = None  # bases in the ring distance, with its key
-        self.maps_root = Path(maps_root)
-        self.pieces_root = Path(pieces_root)  # piece files: real outlines of the light terrain
+        self.terrain_root = Path(terrain_root)
+        self.types: dict[str, str] = {}  # terrain type folder -> name
+        self._pending_type: str | None = None  # a type change that waits for a second choice
         self.terrain_map: ter.TerrainMap | None = None
         self.pieces: dict[str, ter.Piece] = {}
         self.light_poses: dict[int, tuple[tuple[float, float], float]] = {}  # light item -> (centre mm, angle) found on the board
@@ -1007,12 +1019,13 @@ class LiveSession:
         to_px, a = self._to_px, found[self.selected]
         draw_circle_mm(img, a.center_mm, 0.5 * a.diameter_mm, to_px, SELECTED_COLOR)
         around = self._walls_on()
-        if self.movement:  # 1 in around each enemy: a move into it is a melee
-            for i in self._enemy_indexes(found):
-                draw_dashed_circle_mm(img, found[i].center_mm, 0.5 * found[i].diameter_mm + measure.MM_PER_INCH, to_px, RANGE_ZONE_COLOR)
         if self.ring_in is not None and self.movement:
             field, outline = self._field(found)
             draw_range_mm(img, outline, to_px, MEASURE_COLOR)
+        if self.movement:  # 1 in around each enemy: a move into it is a melee; over the movement area, so its fill does not tint it
+            for i in self._enemy_indexes(found):
+                draw_dashed_circle_mm(img, found[i].center_mm, 0.5 * found[i].diameter_mm + measure.MM_PER_INCH, to_px, RANGE_ZONE_COLOR)
+        if self.ring_in is not None and self.movement:
             route = self._route(found)
             if route is not None:
                 draw_move_mm(img, route[1], field.radius, route[2], route[0], to_px)
@@ -1411,9 +1424,10 @@ class LiveSession:
             "shot": self._shot_state(),
             "shot_locked": self.shot_locked,
             "move_locked": self.move_locked,
-            "terrain_types": sorted({e.terrain for e in self.maps}),
+            "terrain_types": sorted(set(self.types.values())),
             "terrain_type": self.terrain_type,
-            "map_layouts": [e.name for e in self.maps if e.terrain == self.terrain_type],
+            "terrain_pending": self._pending_type,
+            "map_layouts": [e.name for e in self.maps if e.type_id == self._type_id()],
             "map_layout": self.map_layout,
             "drift": self._drift_state(),
             "camera": self.camera_up,
@@ -2214,18 +2228,25 @@ class LiveSession:
     # --- terrain map ----------------------------------------------------------------
 
     def _read_maps(self) -> None:
-        self.maps, problems = ter.list_maps(self.maps_root)
+        self.maps, problems = ter.list_maps(self.terrain_root)
         for text in problems:
             self.notice.error(f"map file not used: {text}")
-        types = sorted({e.terrain for e in self.maps})
-        self.terrain_type = types[0] if types else None
+        # A type has a type file, or at least a map.
+        self.types = {**{e.type_id: e.terrain for e in reversed(self.maps)}, **terrain_types(self.terrain_root)}
+        names = sorted(set(self.types.values()))
+        own = self.types.get(self.cfg.type_id) or (self.cfg.name if self.cfg.name in names else None)
+        self.terrain_type = own or (names[0] if names else None)
         self._read_pieces()
 
+    def _type_id(self, name: str | None = None) -> str | None:
+        """Folder of the terrain type `name` (default: the chosen type)."""
+        name = name or self.terrain_type
+        return next((k for k, v in self.types.items() if v == name), None)
+
     def _read_pieces(self) -> None:
-        """The piece files of the terrain type: the folder under
-        `pieces_root` with the name of the folder of its map files."""
-        entry = next((e for e in self.maps if e.terrain == self.terrain_type), None)
-        self.pieces, problems = ({}, []) if entry is None else ter.load_pieces(self.pieces_root / entry.path.parent.name)
+        """The piece files of the terrain type."""
+        type_id = self._type_id()
+        self.pieces, problems = ({}, []) if type_id is None else ter.load_pieces(ter.pieces_folder(self.terrain_root, type_id))
         for text in problems:
             self.notice.error(f"piece file not used: {text}")
 
@@ -2484,14 +2505,66 @@ class LiveSession:
         self.dirty = True
 
     def _set_terrain_type(self, name: str) -> None:
-        """A new terrain type starts with no layout."""
-        if name not in {e.terrain for e in self.maps}:
-            self.notice.error(f"no maps of terrain type {name!r} in {self.maps_root}")
+        """The terrain type of the list. A change of the config removes the
+        board positions of the operatives, so then it needs a second choice."""
+        pending, self._pending_type = self._pending_type, None
+        reload = self.switch is not None and self._type_id(name) not in (None, self.cfg.type_id)
+        known = self.positions or self.last_positions  # copies, and all named bases of the last identification
+        if name != self.terrain_type and reload and known and pending != name:
+            self._pending_type = name
+            self.notice.say(f"choose {name} again: the board positions of the operatives are lost")
             return
-        if name != self.terrain_type:
-            self.terrain_type = name
-            self._read_pieces()
-            self._set_map_layout(None)
+        self._switch_type(name)
+
+    def _switch_type(self, name: str) -> None:
+        """A new terrain type starts with no layout. With a `switch`, also its
+        config: the board, the grid and the terrain sizes."""
+        type_id = self._type_id(name)
+        if type_id is None:
+            self.notice.error(f"no terrain type {name!r} in {self.terrain_root}")
+            return
+        if name == self.terrain_type:
+            return
+        cfg = None
+        if self.switch is not None and type_id != self.cfg.type_id:
+            try:
+                cfg = self.switch.load(type_id)
+            except (OSError, ValueError, KeyError) as exc:
+                self.notice.error(f"terrain type {name} not loaded: {exc}")
+                return
+        self._set_map_layout(None)
+        if cfg is not None:
+            self._use_config(cfg)
+        self.terrain_type = name
+        self._read_pieces()
+
+    def _build_for(self, cfg: BoardConfig) -> None:
+        """The config and the parts built from it with the camera of the run."""
+        self.cfg = cfg
+        self.board = BoardTracker(cfg, self.camera_settings, self.frame_size)
+        self.lens, self.detector, self.monitor = self.board.lens, self.board.detector, self.board.monitor
+        self.pipe = Pipeline(cfg, None, self.camera_settings)
+
+    def _use_config(self, cfg: BoardConfig) -> None:
+        """Build again all that holds the config. Teams, wounds and score stay."""
+        self._close_snapshot()
+        self.last_positions, self.positions = {}, {}
+        self.selected_operative = None
+        self._build_for(cfg)
+        self.gallery, self.gallery_tried = None, False  # the gallery holds the config
+        win = BoardWindow(cfg, self.win.display_width)
+        win.top_down, win.zoom = self.win.top_down, self.win.zoom
+        self.win = win
+        self.obs, self.report, self.view, self.last_status = {}, None, None, None
+        self._ring_bases = self._shot = None
+        path = self.switch.reference(cfg.type_id)
+        self.reference_path = None if path is None else Path(path)
+        self.reference_frame = None if self.reference_path is None else load_reference(self.pipe, self.reference_path)
+        try:
+            self.switch.remember(cfg.type_id)
+        except OSError as exc:
+            self.notice.error(f"terrain type not kept for the next start: {exc}")
+        self.dirty = True
 
     def _set_map_layout(self, name: str | None) -> None:
         """Load the layout `name` of the terrain type, or no layout for None.
@@ -2511,7 +2584,7 @@ class LiveSession:
         self._navigator = self._wall_path = self._wall_range = self._move_field = self._move_route = None
         if name is None:
             return
-        entry = next((e for e in self.maps if e.terrain == self.terrain_type and e.name == name), None)
+        entry = next((e for e in self.maps if e.type_id == self._type_id() and e.name == name), None)
         if entry is None:
             self.notice.error(f"no layout {name!r} of terrain type {self.terrain_type!r}")
             return

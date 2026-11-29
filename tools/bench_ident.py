@@ -1,6 +1,6 @@
 """Benchmark the operative names on photos with a <name>.ident.json.
 
-    uv run tools/bench_ident.py [PATH ...] [--config data/board.toml]
+    uv run tools/bench_ident.py [PATH ...] [--config data/settings.toml]
                                 [--gallery-root data/teams] [--json FILE|-]
                                 [--baseline FILE] [--write-baseline FILE] [-q]
 
@@ -42,7 +42,8 @@ def git_version() -> str | None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("paths", nargs="*", help=f"photos or folders (default {DEFAULT_PHOTOS.relative_to(ROOT)})")
-    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="board config")
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="general settings TOML")
+    p.add_argument("--terrain", default=None, help="terrain type folder (default: the last choice of the live app)")
     p.add_argument("--gallery-root", default=None, metavar="DIR", help="folder with one folder per team (default data/teams)")
     p.add_argument("--json", default=None, metavar="FILE|-", help="also write the report here (- = stdout, table to stderr)")
     p.add_argument("--baseline", default=None, metavar="FILE", help="compare with a baseline, exit 1 when worse")
@@ -64,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             print(msg, file=sys.stderr)
 
     try:
-        cfg = BoardConfig.load(args.config)
+        cfg = BoardConfig.load(args.config, args.terrain)
         baseline = None
         if args.baseline:
             try:

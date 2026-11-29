@@ -11,8 +11,46 @@ from battlesight.overlay import draw_terrain
 
 from .conftest import render_board, tomb_world_grid
 
-CARD_6 = ter.DEFAULT_MAPS_ROOT / "tomb-world" / "layout-6.toml"
+CARD_6 = ter.DEFAULT_TERRAIN_ROOT / "tomb-world" / "maps" / "layout-6.toml"
 PITCH = 97.0
+# Fixed sizes for these tests, so that a size change in the config breaks no test.
+# All values differ, so that a test sees when the code reads the wrong one.
+SIZES = dict(
+    terrain_wall_mm=4.0,
+    terrain_pillar_mm=13.0,
+    terrain_wall_end_mm=6.5,
+    terrain_hatchway_width_mm=22.0,
+    terrain_hatchway_depth_mm=10.0,
+    terrain_breach_long_mm=35.0,
+    terrain_breach_short_mm=28.0,
+    terrain_objective_mm=40.0,
+    terrain_objective_range_mm=25.4,
+    terrain_breach_walls=("A1", "B2"),
+    terrain_no_middle_pillar=("A2",),
+    terrain_teleporter_mm=60.0,
+    terrain_light_mm=(("C1", 81.0, 63.0, 16.0), ("C2", 62.0, 46.0, 0.0), ("C3", 48.0, 48.0, 0.0), ("C4", 45.0, 45.0, 0.0), ("C5", 40.0, 40.0, 0.0)),
+)
+
+
+def terrain_grid():
+    return tomb_world_grid(**SIZES)
+
+
+def write_board_file(path):
+    """A board file with the board of `terrain_grid` and SIZES, not the user's data/board.toml."""
+    light = ", ".join(f"{key} = [{a}, {b}, {c}]" for key, a, b, c in SIZES["terrain_light_mm"])
+    sizes = "\n".join(
+        f"{name.removeprefix('terrain_')} = {list(v) if isinstance(v, tuple) else v}"
+        for name, v in SIZES.items()
+        if name != "terrain_light_mm"
+    )
+    path.write_text(
+        '[board]\nname = "test"\nwidth_mm = 703.0\nheight_mm = 606.0\n'
+        "[tags]\nids = [0, 1, 2, 3]\nsize_mm = 40.0\nmargin_mm = 5.0\n"
+        "[grid]\nmargin_mm = 12.0\nsections = [7, 6]\nprinted = true\n"
+        f"[terrain]\n{sizes}\nlight_mm = {{ {light} }}\n"
+    )
+    return path
 
 
 def mm(col, row):
@@ -22,7 +60,7 @@ def mm(col, row):
 def parse(text: str, cfg=None):
     import tomllib
 
-    return ter.parse_map(tomllib.loads(text), cfg or tomb_world_grid())
+    return ter.parse_map(tomllib.loads(text), cfg or terrain_grid())
 
 
 HEAD = 'schema = 1\nname = "T"\nterrain = "Tomb World"\n'
@@ -44,7 +82,7 @@ def size_along(shape, axis):
 
 
 def test_card_6_loads():
-    m = ter.load_map(CARD_6, tomb_world_grid())
+    m = ter.load_map(CARD_6, terrain_grid())
     openings = [w.opening for w in m.walls]
     assert (len(m.walls), openings.count("breach"), openings.count("hatchway")) == (16, 4, 6)
     assert (len(m.objectives), len(m.teleporters), len(m.zones), len(m.wall_ends), len(m.pillars)) == (3, 2, 2, 1, 22)
@@ -52,14 +90,14 @@ def test_card_6_loads():
 
 
 def test_grid_point_to_mm_and_zone_to_edge():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     m = parse(HEAD + '[[objective]]\nat = [1, 1]\n[[teleporter]]\nat_mm = [50.5, 60]\n[[zone]]\nname = "grey"\nfrom = [0, 0]\nto = [7, 1]\n', cfg)
     assert m.objectives[0] == pytest.approx(mm(1, 1)) and m.teleporters[0] == (50.5, 60.0)
     assert m.zones[0].rect == pytest.approx((0.0, 0.0, cfg.width_mm, mm(0, 1)[1]))
 
 
 def test_shape_sizes():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     shapes = ter.shapes(parse(wall_map((0, 1), (1, 1), [(0, 1), (1, 1)], True), cfg), cfg)
     wall, hatch = by_kind(shapes, "wall")[0], by_kind(shapes, "hatchway")[0]
     assert size_along(wall, 1) == pytest.approx(4.0) and size_along(wall, 0) == pytest.approx(PITCH)
@@ -69,7 +107,7 @@ def test_shape_sizes():
 
 
 def test_breach_width_by_wall_length():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     short = ter.shapes(parse(wall_map((3, 3), (3, 4), [(3, 3), (3, 4)], True, key="B2"), cfg), cfg)
     long = ter.shapes(parse(wall_map((3, 1), (5, 1), [(3, 1), (4, 1), (5, 1)], True, key="A1", at=(4.5, 1)), cfg), cfg)
     b = by_kind(short, "breach")[0]
@@ -78,7 +116,7 @@ def test_breach_width_by_wall_length():
 
 
 def test_opening_between_pillars_of_an_a_wall():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     pillars = [(3, 1), (4, 1), (5, 1)]
     m = parse(wall_map((3, 1), (5, 1), pillars, True, key="A1", at=(4.5, 1)), cfg)
     assert m.walls[0].opening_at == pytest.approx(mm(4.5, 1)) and m.walls[0].opening == "breach"
@@ -91,7 +129,7 @@ def test_opening_between_pillars_of_an_a_wall():
 
 
 def test_wall_key_gives_opening_kind_and_middle_pillar():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     assert parse(wall_map((3, 3), (3, 4), [(3, 3), (3, 4)], True, key="B2"), cfg).walls[0].opening == "breach"
     assert parse(wall_map((3, 3), (3, 4), [(3, 3), (3, 4)], True, key="B1"), cfg).walls[0].opening == "hatchway"
     assert parse(wall_map((3, 3), (3, 4), [(3, 3), (3, 4)], False, key="B2"), cfg).walls[0].opening == "none"
@@ -102,7 +140,7 @@ def test_wall_key_gives_opening_kind_and_middle_pillar():
 
 
 def test_wall_keys_above_horizontal_and_right_of_vertical_walls():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     text = wall_map((0, 1), (1, 1), [(0, 1), (1, 1), (0, 2)], key="B1") + '[[wall]]\nkey = "B4"\nfrom = [0, 1]\nto = [0, 2]\n'
     keys = {s.name: s for s in by_kind(ter.shapes(parse(text, cfg), cfg), "wall_key")}
     flat, upright = keys["B1"], keys["B4"]
@@ -111,7 +149,7 @@ def test_wall_keys_above_horizontal_and_right_of_vertical_walls():
 
 
 def test_wall_end_is_half_a_pillar_past_the_wall_end():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     text = wall_map((5, 3), (6, 3), [(5, 3)]).replace("pillars", "wall_ends = [[6, 3]]\npillars")
     shapes = ter.shapes(parse(text, cfg), cfg)
     end = by_kind(shapes, "wall_end")[0]
@@ -145,15 +183,16 @@ def test_validation_errors(text, message):
 
 
 def test_list_maps_groups_by_terrain_and_reports_bad_files(tmp_path):
-    (tmp_path / "a").mkdir()
-    (tmp_path / "a" / "one.toml").write_text(HEAD.replace('"T"', '"Two"'))
-    (tmp_path / "a" / "bad.toml").write_text("not toml [")
+    maps = tmp_path / "a" / "maps"
+    maps.mkdir(parents=True)
+    (maps / "one.toml").write_text(HEAD.replace('"T"', '"Two"'))
+    (maps / "bad.toml").write_text("not toml [")
     entries, problems = ter.list_maps(tmp_path)
     assert [(e.terrain, e.name) for e in entries] == [("Tomb World", "Two")] and len(problems) == 1
 
 
 def test_draw_terrain_marks_the_wall(tmp_path):
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     img, mm2px = render_board(cfg)
     before = img.copy()
     shapes = ter.shapes(parse(wall_map((0, 1), (2, 1), [(0, 1), (2, 1)], key="A2"), cfg), cfg)
@@ -164,16 +203,17 @@ def test_draw_terrain_marks_the_wall(tmp_path):
 
 
 def test_map_command_exit_codes(tmp_path, capsys):
-    assert main(["map", str(CARD_6), "--out", str(tmp_path)]) == 0
+    config = ["--config", str(write_board_file(tmp_path / "board.toml"))]
+    assert main(["map", str(CARD_6), "--out", str(tmp_path), *config]) == 0
     assert (tmp_path / "layout-6.png").exists()
     bad = tmp_path / "bad.toml"
     bad.write_text(wall_map((0, 1), (1, 2), [(0, 1), (1, 2)]))
-    assert main(["map", str(bad)]) == 1
-    assert main(["map", str(tmp_path / "missing.toml")]) == 2
+    assert main(["map", str(bad), *config]) == 1
+    assert main(["map", str(tmp_path / "missing.toml"), *config]) == 2
 
 
 def test_dashed_circle_one_inch_around_each_objective():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     shapes = ter.shapes(parse(HEAD + "[[objective]]\nat = [1, 1]\n", cfg), cfg)
     ring, marker = by_kind(shapes, "objective_range")[0], by_kind(shapes, "objective")[0]
     assert marker.radius == pytest.approx(20.0) and ring.radius == pytest.approx(20.0 + 25.4)
@@ -181,7 +221,7 @@ def test_dashed_circle_one_inch_around_each_objective():
 
 
 def test_keys_come_last_with_a_t_on_each_teleporter():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     m = ter.load_map(CARD_6, cfg)
     kinds = [s.kind for s in ter.shapes(m, cfg)]
     first_key = min(kinds.index("wall_key"), kinds.index("teleporter_key"), kinds.index("light_key"))
@@ -194,7 +234,7 @@ def test_keys_come_last_with_a_t_on_each_teleporter():
 def test_open_opening_is_a_gap_in_the_wall(key):
     from dataclasses import replace
 
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     floor = np.full((800, 800, 3), 90, np.uint8)
     end = (1, 1) if key == "B2" else (2, 1)
     shapes = ter.shapes(parse(wall_map((0, 1), end, [(0, 1), end], opening=True, key=key), cfg), cfg)
@@ -213,7 +253,7 @@ def test_open_opening_is_a_gap_in_the_wall(key):
 
 
 def test_light_terrain_footprints():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     text = HEAD + '[[light]]\nkey = "C2"\nat = [1, 1]\nlong = "y"\n[[light]]\nkey = "C1"\nat_mm = [200, 300]\n[[light]]\nkey = "C5"\nat = [3, 3]\n'
     m = parse(text, cfg)
     assert [(i.key, i.long_axis) for i in m.light] == [("C2", "y"), ("C1", "x"), ("C5", "x")]
@@ -231,7 +271,7 @@ def test_light_terrain_footprints():
 def test_light_terrain_is_on_the_floor_and_does_not_block():
     from battlesight import walls
 
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     m = parse(HEAD + '[[light]]\nkey = "C3"\nat = [3, 3]\n', cfg)
     shapes = ter.shapes(m, cfg)
     assert [s.kind for s in shapes] == ["light", "light_key"]
@@ -254,22 +294,28 @@ def test_light_terrain_errors(entry, message):
 
 
 def test_light_terrain_may_touch_the_board_edge():
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     m = parse(HEAD + '[[light]]\nkey = "C1"\nat_mm = [662.5, 400]\n', cfg)  # right edge at 703 mm
     assert m.light[0].at == (662.5, 400.0)
 
 
-def test_light_sizes_from_the_board_file(tmp_path):
-    from battlesight.config import DEFAULT_CONFIG, BoardConfig
+def test_light_sizes_from_the_terrain_file(tmp_path):
+    import re
 
-    cfg = BoardConfig.load(DEFAULT_CONFIG)
-    assert cfg.light_size("C1") == (81.0, 63.0, 16.0) and cfg.light_size("C2") == (62.0, 46.0, 0.0)
+    from battlesight.config import DEFAULT_CONFIG, DEFAULT_TERRAIN_ROOT, BoardConfig
+
+    source = (DEFAULT_TERRAIN_ROOT / "tomb-world" / "terrain.toml").read_text()
+
+    def load(line):
+        (tmp_path / "tomb-world").mkdir(exist_ok=True)
+        (tmp_path / "tomb-world" / "terrain.toml").write_text(re.sub(r"(?m)^light_mm = .*$", line, source))
+        return BoardConfig.load(DEFAULT_CONFIG, "tomb-world", tmp_path)
+
+    cfg = load("light_mm = { C1 = [90.0, 70.0, 12.0], C2 = [50.0, 30.0] }")
+    assert cfg.light_size("C1") == (90.0, 70.0, 12.0) and cfg.light_size("C2") == (50.0, 30.0, 0.0)
     assert cfg.light_size("C9") is None
-    text = open(DEFAULT_CONFIG).read()
-    bad = tmp_path / "board.toml"
-    bad.write_text(text.replace("C2 = [62.0, 46.0]", "C2 = [46.0, 62.0]"))
     with pytest.raises(ValueError, match="light_mm.C2"):
-        BoardConfig.load(bad)
+        load("light_mm = { C2 = [30.0, 50.0] }")
 
 
 # --- piece files ------------------------------------------------------------------
@@ -287,7 +333,7 @@ def test_piece_file_gives_the_real_outline(tmp_path):
     piece = ter.parse_piece(tomllib.loads(piece_text()))
     assert piece.key == "C2"
     assert piece.outline.min(axis=0) == pytest.approx((-30.0, -20.0)) and piece.outline.max(axis=0) == pytest.approx((30.0, 20.0))
-    cfg = tomb_world_grid()
+    cfg = terrain_grid()
     m = parse(HEAD + '[[light]]\nkey = "C2"\nat_mm = [200, 300]\nlong = "y"\n[[light]]\nkey = "C5"\nat = [3, 3]\n', cfg)
     c2, c5 = by_kind(ter.shapes(m, cfg, {"C2": piece}), "light")
     assert len(c2.points) == 4 and not c2.located and c2.center == (200.0, 300.0)  # not found on the board: the card symbol
@@ -303,13 +349,14 @@ def test_piece_file_gives_the_real_outline(tmp_path):
 
 
 def test_piece_files_of_a_map_folder(tmp_path):
-    cfg = tomb_world_grid()
-    maps, root = tmp_path / "maps" / "tomb-world", tmp_path / "terrain"
+    cfg = terrain_grid()
+    root = tmp_path / "terrain"
+    maps = root / "tomb-world" / "maps"
     maps.mkdir(parents=True)
     (maps / "a.toml").write_text(HEAD)
     tmap = ter.load_map(maps / "a.toml", cfg)
     assert ter.pieces_for(tmap, root) == ({}, [])  # no folder
-    folder = root / "tomb-world"
+    folder = root / "tomb-world" / "pieces"
     folder.mkdir(parents=True)
     piece = ter.Piece("C3", ter.piece_frame(np.array(L_PIECE, float)))
     ter.write_piece(folder / "C3.toml", piece, source="photo.jpg")
@@ -426,7 +473,7 @@ def test_underside_command_writes_a_piece_file(tmp_path, capsys):
     save = ["save", str(points), "--key", "C2", "--terrain", "test-world", "--root", str(tmp_path / "terrain"), "--check", str(tmp_path / "check.png")]
     assert tool.main([*save, "--length", "60", "--width", "40", "--source", "c2.png"]) == 0
     assert "C2.toml" in capsys.readouterr().out and (tmp_path / "check.png").exists()
-    pieces, problems = ter.load_pieces(tmp_path / "terrain" / "test-world")
+    pieces, problems = ter.load_pieces(tmp_path / "terrain" / "test-world" / "pieces")
     assert problems == []
     assert np.ptp(pieces["C2"].outline, axis=0) == pytest.approx((60.0, 40.0), abs=0.2)
     assert tool.main([*save, "--length", "60", "--width", "30"]) == 1  # the sizes do not agree with the outline

@@ -5,8 +5,9 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-data/snapshots/*.png
-data/snapshots/*.jpg
+data/snapshots/**/*.png
+data/snapshots/**/*.jpg
+data/last-terrain
 data/print/*
 !.gitkeep
 out/

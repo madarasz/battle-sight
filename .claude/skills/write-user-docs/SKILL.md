@@ -32,7 +32,7 @@ A new function gets a short entry in the workflow ("Use the app"), and a line in
 
 ## docs/setup.md
 
-All setup and calibration steps go here, for the same non-technical reader and in the same language: install, print tags, place cards, camera, `data/board.toml` values a user sets, lens calibration, camera troubleshooting. When a change adds a setup step, add it here.
+All setup and calibration steps go here, for the same non-technical reader and in the same language: install, print tags, place cards, camera, `data/settings.toml` values a user sets, lens calibration, camera troubleshooting. When a change adds a setup step, add it here.
 
 ## Check before you finish
 

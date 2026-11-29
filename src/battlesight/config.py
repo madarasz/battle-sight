@@ -1,4 +1,5 @@
-"""Board and tag configuration loaded from a TOML file."""
+"""Configuration: `data/settings.toml` (general values) with the file of one
+terrain type, `data/terrain/<type>/terrain.toml`, laid over it."""
 
 from __future__ import annotations
 
@@ -9,7 +10,10 @@ from pathlib import Path
 
 import numpy as np
 
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "data" / "board.toml"
+DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "data" / "settings.toml"
+DEFAULT_TERRAIN_ROOT = Path(__file__).resolve().parents[2] / "data" / "terrain"
+TERRAIN_FILE = "terrain.toml"
+LAST_TERRAIN_FILE = "last-terrain"  # next to the settings file: the type of the last choice
 
 CORNER_NAMES = ("top-left", "top-right", "bottom-right", "bottom-left")
 
@@ -28,6 +32,7 @@ class BoardConfig:
     drift_tolerance_mm: float
     lost_after_frames: int
     settle_frames: int
+    type_id: str = ""  # folder of the terrain type; "" for a settings file that holds all values
     # Play surface height above the table (the tag cards lie on the table).
     thickness_mm: float = 0.0
     # Grid: lines start `grid_margin_mm` in from each edge. With `grid_sections`
@@ -77,14 +82,15 @@ class BoardConfig:
     copies_new_cost_mm: float = 150.0  # pairing cost of a copy without a known position
     # Models of one operative type (counts_as variants, live app).
     models_switch_margin: float = 0.05  # the auto model changes only when the new model's score is this much higher
-    # Terrain footprints on the board (terrain.py, map files in data/maps/).
+    # Terrain footprints on the board (terrain.py, map files of the terrain type).
+    terrain_wall_keys: tuple[tuple[str, int], ...] = (("A", 2), ("B", 1))  # wall key letter, length in grid sections
     terrain_wall_mm: float = 4.0  # wall thickness
     terrain_pillar_mm: float = 13.0  # pillar square side
     terrain_wall_end_mm: float = 6.5  # half pillar: pillar side across the wall, this along it
-    terrain_hatchway_width_mm: float = 22.0  # along the wall
+    terrain_hatchway_width_mm: float = 31.0  # along the wall
     terrain_hatchway_depth_mm: float = 10.0  # across the wall
-    terrain_breach_long_mm: float = 35.0  # breach point width on a 2-grid wall (A1)
-    terrain_breach_short_mm: float = 28.0  # breach point width on a 1-grid wall (B2)
+    terrain_breach_long_mm: float = 31.0  # breach point width on a 2-grid wall (A1)
+    terrain_breach_short_mm: float = 31.0  # breach point width on a 1-grid wall (B2)
     terrain_objective_mm: float = 40.0  # objective marker diameter
     terrain_objective_range_mm: float = 25.4  # dashed circle this far from the marker edge
     terrain_breach_walls: tuple[str, ...] = ("A1", "B2")  # walls with a breach point; the other walls have hatchways
@@ -94,26 +100,31 @@ class BoardConfig:
     light_margin_mm: float = 20.0  # the footprint of a piece is in its rectangle on the layout card, plus this on each side
     light_min_score: float = 0.47  # a piece with an outline score under this is not found (`lightfit.locate`)
     light_min_margin: float = 0.05  # "Locate terrain": the best piece must be this much above the next one
-    # Light terrain (C1..C5 on the layout cards): (key, long side, short side, corner cut), all mm.
+    # Light terrain on the layout cards: (key, long side, short side, corner cut), all mm.
     # The footprint of the card symbol; the real pieces have more detailed outlines.
-    terrain_light_mm: tuple[tuple[str, float, float, float], ...] = (
-        ("C1", 81.0, 63.0, 16.0),
-        ("C2", 62.0, 46.0, 0.0),
-        ("C3", 48.0, 48.0, 0.0),
-        ("C4", 45.0, 45.0, 0.0),
-        ("C5", 40.0, 40.0, 0.0),
-    )
+    terrain_light_mm: tuple[tuple[str, float, float, float], ...] = ()
 
     @classmethod
-    def load(cls, path: str | Path = DEFAULT_CONFIG) -> BoardConfig:
-        with open(path, "rb") as fh:
-            raw = tomllib.load(fh)
+    def load(cls, path: str | Path = DEFAULT_CONFIG, terrain: str | None = None, terrain_root: str | Path = DEFAULT_TERRAIN_ROOT) -> BoardConfig:
+        """The settings file `path` with the file of terrain type `terrain`
+        laid over it, key by key in each table. Without `terrain`, a file with a
+        [board] table holds all values; else the last chosen type is used."""
+        raw = _read_toml(path)
+        type_id = ""
+        if terrain is not None or "board" not in raw:
+            type_id = terrain or default_terrain(path, terrain_root)
+            file = Path(terrain_root) / type_id / TERRAIN_FILE
+            if not file.is_file():
+                raise ValueError(f"unknown terrain type {type_id!r}: no {file}")
+            for name, value in _read_toml(file).items():
+                raw[name] = {**raw.get(name, {}), **value} if isinstance(value, dict) else value
+        raw.pop("default_terrain", None)
+        _check_keys(raw, cls)
         board, tags, drift = raw["board"], raw["tags"], raw.get("drift", {})
         grid, rect, bases = raw.get("grid", {}), raw.get("rectify", {}), raw.get("bases", {})
         ident, terrain, copies = raw.get("ident", {}), raw.get("terrain", {}), raw.get("copies", {})
         light, models = raw.get("light", {}), raw.get("models", {})
-        if "camera" in raw:
-            raise ValueError("[camera] moved from the board config to data/camera.toml (focal_35mm, lens calibration)")
+        terrain = {**raw.get("markers", {}), **terrain}
         d = {f.name: f.default for f in dataclasses.fields(cls)}  # a key that the file leaves out gets the default above
         sections = grid.get("sections")
         if sections is not None and (len(sections) != 2 or min(sections) < 1):
@@ -157,7 +168,9 @@ class BoardConfig:
             **table("copies", copies),
             **table("models", models),
             **table("light", light),
-            **table("terrain", terrain, skip=("terrain_light_mm",)),
+            **table("terrain", terrain, skip=("terrain_light_mm", "terrain_wall_keys")),
+            type_id=type_id,
+            terrain_wall_keys=_wall_keys(terrain.get("wall_keys"), d["terrain_wall_keys"]),
             terrain_light_mm=_light_sizes(terrain.get("light_mm"), d["terrain_light_mm"]),
         )
 
@@ -230,3 +243,75 @@ def _light_sizes(raw, default):
             raise ValueError(f"terrain.light_mm.{key}: long >= short > 0 and corner cut < short / 2")
         out.append((str(key), long, short, cut))
     return tuple(out)
+
+
+def _read_toml(path: str | Path) -> dict:
+    with open(path, "rb") as fh:
+        return tomllib.load(fh)
+
+
+# Tables whose keys are not the fields `<table>_<key>`.
+_TABLE_KEYS = {
+    "board": {"name", "width_mm", "height_mm", "thickness_mm"},
+    "tags": {"ids", "size_mm", "margin_mm", "guide_mm"},
+    "drift": {"tolerance_mm", "lost_after_frames", "settle_frames"},
+    "grid": {"margin_mm", "sections", "pitch_mm", "printed"},
+    "markers": {"objective_mm", "objective_range_mm"},
+}
+
+
+def _check_keys(raw: dict, cls) -> None:
+    """An unknown table or key is an error: a spelling error does not pass in silence."""
+    if "camera" in raw:
+        raise ValueError("[camera] moved from the board config to data/camera.toml (focal_35mm, lens calibration)")
+    names = [f.name for f in dataclasses.fields(cls)]
+    tables = dict(_TABLE_KEYS)
+    for prefix in ("rectify", "bases", "ident", "copies", "models", "light", "terrain"):
+        tables[prefix] = {n[len(prefix) + 1 :] for n in names if n.startswith(prefix + "_")}
+    tables["rectify"] |= {"max_reproj_mm"}
+    for table, values in raw.items():
+        if table not in tables or not isinstance(values, dict):
+            raise ValueError(f"unknown table or key {table!r}")
+        unknown = sorted(set(values) - tables[table])
+        if unknown:
+            raise ValueError(f"[{table}]: unknown keys {', '.join(unknown)}")
+
+
+def _wall_keys(raw, default):
+    """`[terrain] wall_keys = { A = 2, B = 1 }`."""
+    if raw is None:
+        return default
+    ok = isinstance(raw, dict) and all(len(k) == 1 and "A" <= k <= "Z" and type(v) is int and v in (1, 2) for k, v in raw.items())
+    if not ok:
+        raise ValueError("terrain.wall_keys must map a capital letter to 1 or 2 grid sections")
+    return tuple((str(k), int(v)) for k, v in raw.items())
+
+
+def terrain_types(root: str | Path = DEFAULT_TERRAIN_ROOT) -> dict[str, str]:
+    """Folder -> name of each terrain type with a readable `terrain.toml`."""
+    out = {}
+    for file in sorted(Path(root).glob(f"*/{TERRAIN_FILE}")):
+        try:
+            out[file.parent.name] = str(_read_toml(file)["board"]["name"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def default_terrain(settings: str | Path = DEFAULT_CONFIG, root: str | Path = DEFAULT_TERRAIN_ROOT) -> str:
+    """The type of the last choice, else `default_terrain` of the settings file."""
+    try:
+        last = Path(settings).with_name(LAST_TERRAIN_FILE).read_text().strip()
+    except OSError:
+        last = ""
+    if last and (Path(root) / last / TERRAIN_FILE).is_file():
+        return last
+    name = _read_toml(settings).get("default_terrain")
+    if not name:
+        raise ValueError(f"{settings}: no [board] and no default_terrain")
+    return str(name)
+
+
+def remember_terrain(settings: str | Path, type_id: str) -> None:
+    """Keep the chosen terrain type for the next start."""
+    Path(settings).with_name(LAST_TERRAIN_FILE).write_text(type_id + "\n")

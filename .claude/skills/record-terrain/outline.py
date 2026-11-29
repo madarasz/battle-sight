@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--width", type=float, required=True, metavar="MM", help="size at a right angle to the length")
     s.add_argument("--source", default="", help="photo file name, for the piece file")
     s.add_argument("--terrain", default="tomb-world")
-    s.add_argument("--root", default=str(ter.DEFAULT_PIECES_ROOT))
+    s.add_argument("--root", default=str(ter.DEFAULT_TERRAIN_ROOT))
     s.add_argument("--check", help="write an image of the outline as seen from above")
     args = p.parse_args(argv)
     try:
@@ -224,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if ratio > WARN_RATIO:
                 print(f"warning: length and width give scales that differ by {100 * ratio:.0f} %")
-            path = Path(args.root) / args.terrain / f"{args.key}.toml"
+            path = ter.pieces_folder(args.root, args.terrain) / f"{args.key}.toml"
             path.parent.mkdir(parents=True, exist_ok=True)
             ter.write_piece(path, ter.Piece(args.key, outline), args.source)
             if args.check:

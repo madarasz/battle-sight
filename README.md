@@ -57,7 +57,9 @@ percentage to go back to 100%.
 
 ### 1. Before the game
 
-1. Choose the terrain type and the layout card. Put the board so that corner
+1. Choose the terrain type and the layout card. A change of the terrain type
+   removes the last positions of the operatives, so the app can ask you to
+   choose it again. Put the board so that corner
    card 0 is at the top-left corner of the card picture.
 2. Set up the terrain and the tokens, then click "Take empty-board
    reference". This helps the app find the bases.

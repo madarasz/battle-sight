@@ -1,0 +1,135 @@
+# Gallowdark layout "Squad Games #1". Recorded from a picture of the layout
+# (skill record-map).
+# key = wall label (A = 2 grid, B and C = 1 grid). opening = true: a white bar
+# is next to the wall (breach point on C1, hatchway on the others). Every A
+# wall has a pillar at its middle; opening_at names the half next to the bar.
+# Points: at = [col, row] = grid intersection (0..7, 0..6, steps of 0.5).
+schema = 1
+name = "Squad Games #1"
+terrain = "Gallowdark"
+source = "Squad Games layout 1, picture"
+
+pillars = [
+    [2, 1], [3, 1], [4, 1],
+    [0, 2], [1, 2], [4, 2], [5, 2], [6, 2],
+    [1, 3], [4, 3], [6, 3], [7, 3],
+    [0, 4], [1, 4], [4, 4], [5, 4], [6, 4],
+    [2, 5], [3, 5], [4, 5],
+]
+wall_ends = [[2, 3], [3, 3]]
+
+# Row 1
+[[wall]]
+key = "A2"
+from = [2, 1]
+to = [4, 1]
+opening = false
+
+# Column 4
+[[wall]]
+key = "B3"
+from = [4, 1]
+to = [4, 2]
+opening = true
+
+[[wall]]
+key = "A4"
+from = [4, 2]
+to = [4, 4]
+opening = true
+opening_at = [4, 3.5]   # the half next to the bar
+
+[[wall]]
+key = "B3"
+from = [4, 4]
+to = [4, 5]
+opening = true
+
+# Row 2
+[[wall]]
+key = "B3"
+from = [0, 2]
+to = [1, 2]
+opening = true
+
+[[wall]]
+key = "A3"
+from = [4, 2]
+to = [6, 2]
+opening = true
+opening_at = [5.5, 2]   # the half next to the bar
+
+# Column 1
+[[wall]]
+key = "A2"
+from = [1, 2]
+to = [1, 4]
+opening = false
+
+# Column 6
+[[wall]]
+key = "A4"
+from = [6, 2]
+to = [6, 4]
+opening = true
+opening_at = [6, 2.5]   # the half next to the bar
+
+# Row 3
+[[wall]] # ends at the wall end
+key = "B2"
+from = [1, 3]
+to = [2, 3]
+opening = true
+
+[[wall]] # starts at the wall end
+key = "C1"
+from = [3, 3]
+to = [4, 3]
+opening = true
+
+[[wall]]
+key = "B1"
+from = [6, 3]
+to = [7, 3]
+opening = false
+
+# Row 4
+[[wall]]
+key = "B3"
+from = [0, 4]
+to = [1, 4]
+opening = true
+
+[[wall]]
+key = "A3"
+from = [4, 4]
+to = [6, 4]
+opening = true
+opening_at = [5.5, 4]   # the half next to the bar
+
+# Row 5
+[[wall]]
+key = "A1"
+from = [2, 5]
+to = [4, 5]
+opening = false
+
+# Objective centres, measured on the picture (grid units).
+[[objective]] # centre on row 3, half a section from the left grid line
+at = [0.5, 3]
+
+[[objective]] # centre of the section
+at = [2.5, 3.5]
+
+[[objective]]
+at = [5, 2.5]
+
+[[zone]]
+name = "blue"
+from = [0, 0]
+to = [7, 1]
+
+[[zone]]
+name = "orange"
+from = [0, 5]
+to = [7, 6]

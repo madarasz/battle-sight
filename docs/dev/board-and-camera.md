@@ -4,10 +4,10 @@ Modules: `config.py`, `camera.py`, `scrcpy.py`, `calib.py`, `rectify.py`. Tests:
 
 ## config.py
 
-- `BoardConfig` (frozen dataclass) loads `data/board.toml`. All lengths are in mm.
+- `BoardConfig` (frozen dataclass) loads `data/settings.toml` with `data/terrain/<type>/terrain.toml` laid over it (`BoardConfig.load(path, terrain)`; a settings file with `[board]` and no `terrain` stands alone). Unknown tables and keys are errors. `terrain_types`, `default_terrain`, `remember_terrain` (`data/last-terrain`). All lengths are in mm.
 - Board coordinates: origin at the top-left board corner, x right, y down. Corner index 0..3 = TL, TR, BR, BL, and `tags.ids[k]` is the tag at corner k.
-- All camera values live in `data/camera.toml`, none in `data/board.toml` (a `[camera]` table there is an error).
-- Map grid: `[grid]` in `data/board.toml` and `BoardConfig.grid_lines_mm()`. Tomb World uses its 7 x 6 printed sections inside a 12 mm margin, Volkus a 1 in pitch. Never hard-code an inch grid. `docs/cli.md` "Map grid" documents it.
+- All camera values live in `data/camera.toml`, none in `data/settings.toml` (a `[camera]` table there is an error).
+- Map grid: `[grid]` in `terrain.toml` of the type and `BoardConfig.grid_lines_mm()`. Tomb World uses its 7 x 6 printed sections inside a 12 mm margin, Volkus a 1 in pitch. Never hard-code an inch grid. `docs/cli.md` "Map grid" documents it.
 - A second board (Volkus, 559 x 760 mm) is planned.
 
 ## Corner cards

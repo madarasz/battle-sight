@@ -239,8 +239,17 @@ stream and scrcpy, or change the image size.
 
 ## 5. Set your board and map
 
-The file `data/board.toml` holds the board settings. Open it in a text
-editor. All lengths are in millimetres.
+The app has two types of settings file. Open a file in a text editor. All
+lengths are in millimetres.
+
+- `data/terrain/<terrain type>/terrain.toml`: the board and the terrain of
+  one terrain type (`tomb-world`, `gallowdark`).
+- `data/settings.toml`: the settings that are the same for all terrain
+  types.
+
+In the app, choose the **Terrain type**. The next start uses the same type.
+
+In `terrain.toml`:
 
 - `[board]`:
   - `width_mm`: the edge from card 0 (top-left) to card 1 (top-right).
@@ -251,12 +260,16 @@ editor. All lengths are in millimetres.
   If width and height are the wrong way round, the app shows an error that
   tells you so. Change the two values.
 - `[grid]`: the map grid that the app draws.
-  - Tomb World: `margin_mm = 12.0` and `sections = [7, 6]` (the printed
-    sections on the board).
-  - Volkus: `margin_mm = 0.0`, `pitch_mm = 25.4` (a 1 inch grid), and remove
-    the `sections` line.
+  - Tomb World and Gallowdark: `margin_mm = 12.0` and `sections = [7, 6]`
+    (the printed sections on the board).
+  - A 1 inch grid: `margin_mm = 0.0`, `pitch_mm = 25.4`, and remove the
+    `sections` line.
   - `printed = true`: the grid lines are printed on the board. The app then
     also checks its accuracy against the printed lines.
+- `[terrain]`: the sizes of the walls, pillars and openings.
+
+In `data/settings.toml`:
+
 - `[drift]`, `tolerance_mm`: how far a card can move before the app shows
   "BOARD MOVED" (default 2 mm).
 - `[bases]`, `diameters_mm`: the base sizes in mm that the app looks for.
@@ -313,8 +326,8 @@ the terrain and the light change.
    ```
 
 4. Keep your hands and other objects out of the image. Push `e`. The app
-   saves the photo to `data/snapshots/empty_board.png` and uses it until you
-   take a new one. The next start of the app loads it again.
+   saves the photo in `data/snapshots/` (one photo for each terrain type)
+   and uses it until you take a new one. The next start of the app loads it again.
 5. Put the operatives on the board and push `space`.
 
 If you move the camera or the light changes much, take the photo again. A
@@ -422,7 +435,7 @@ same light.
   photos the app can ignore the board around the operative. Thus, your gallery
   also works after you change the terrain. Each operative needs at least one
   photo with the empty board around it. To stop this function, set
-  `mask = false` in the `[ident]` table of `data/board.toml`. In a game, take
+  `mask = false` in the `[ident]` table of `data/settings.toml`. In a game, take
   a new empty-board photo after you set up the terrain and the camera.
 - **Use the game light.** Lock the focus and the exposure of the camera, as
   for a game.
@@ -537,7 +550,7 @@ For each piece:
    terrain piece. Tell it the label of the piece (for example C2) and the
    two sizes.
 
-The agent writes the outline in `data/terrain/tomb-world/` (for example
+The agent writes the outline in `data/terrain/tomb-world/pieces/` (for example
 `C2.toml`) and shows you an image of the outline on your photo. Look at the
 image. If a part of the line is not on the rim, tell the agent where.
 

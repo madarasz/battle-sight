@@ -75,6 +75,7 @@ hatchway = "#ffc828"
 breach = "#ff8c00"
 light_terrain = "#5a4b3c"    # light terrain (C1..C5), half see-through
 drop_zone_orange = "#dc6e28" # drop zone "orange" of a map file
+drop_zone_blue = "#3c64dc"   # drop zone "blue" of a map file
 drop_zone_grey = "#dcdcdc"   # drop zone "grey" of a map file, and any other zone
 objective = "#ffffff"        # objective marker and its 1 in range
 teleporter = "#3cdcff"       # teleporter pad

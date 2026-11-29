@@ -53,7 +53,7 @@ def expected_path(photo: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def cfg() -> BoardConfig:
-    return BoardConfig.load(DEFAULT_CONFIG)
+    return BoardConfig.load(DEFAULT_CONFIG, "tomb-world")
 
 
 @pytest.fixture(scope="module")

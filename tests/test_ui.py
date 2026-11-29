@@ -18,6 +18,7 @@ from PySide6.QtGui import QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QAbstractItemView, QApplication, QGroupBox, QRadioButton  # noqa: E402
 
 import battlesight.app as app  # noqa: E402
+import battlesight.live as live_module  # noqa: E402
 from battlesight.live import ACTIONS, LiveSession  # noqa: E402
 from battlesight.ui import shell  # noqa: E402
 from battlesight.ui.layouts import DEFAULT_LAYOUT, LAYOUTS  # noqa: E402
@@ -904,7 +905,7 @@ def run_main_with(monkeypatch, tmp_path, cfg, frame, drive, extra=()):
     """`main --image-source` with `run_window` replaced by `drive(session, camera)`."""
     path = tmp_path / "shot.png"
     cv2.imwrite(str(path), frame)
-    monkeypatch.setattr(app.BoardConfig, "load", lambda p: cfg)
+    monkeypatch.setattr(app.BoardConfig, "load", lambda p, terrain=None, terrain_root=None: cfg)
     monkeypatch.setattr(shell, "run_window", drive)
     return app.main(["--image-source", str(path), "--gallery-root", str(tmp_path / "gallery"), *extra])
 
@@ -930,7 +931,7 @@ def test_image_source_does_not_use_the_saved_reference(monkeypatch, tmp_path):
     frame = paint_board(cfg, GAME)
     saved = tmp_path / "saved_empty.png"
     cv2.imwrite(str(saved), frame)
-    monkeypatch.setattr(app, "DEFAULT_REFERENCE", saved)
+    monkeypatch.setattr(live_module, "DEFAULT_REFERENCE", saved)
     before = saved.stat().st_mtime_ns
     seen = {}
 
@@ -1364,7 +1365,7 @@ def test_rosters_opening_button_opens_and_closes(qapp, tmp_path, named):
     from .test_live import opening_px, write_map
 
     cfg, frame = named
-    write_map(tmp_path / "maps")
+    write_map(tmp_path / "terrain")
     win = started_window(tmp_path, cfg, frame, "rosters")
     try:
         win.dispatch("map.terrain_type", name="Test World")

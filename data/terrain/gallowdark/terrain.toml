@@ -1,0 +1,36 @@
+# Terrain type: Gallowdark. Laid over data/settings.toml. All lengths in millimetres.
+
+[board]
+name = "Gallowdark"
+# width = edge from corner 0 (top-left) to corner 1 (top-right), as the tags lie.
+# In the test photos tags 0 and 1 are on the long edge: width 703, height 606.
+width_mm = 703.0
+height_mm = 606.0
+# Play surface height above the table. The tag cards lie on the table, so the
+# rectify stage corrects for it with the camera pose. Measured with a caliper.
+thickness_mm = 1.0
+
+[grid]
+# Overlay grid in board mm. Lines start margin_mm in from each edge.
+# The same physical board as Tomb World: 7 x 6 printed sections inside a 12 mm margin (97 mm sections).
+margin_mm = 12.0
+sections = [7, 6]
+# The grid lines are printed on the board (the section lines). The
+# rectify stage then finds them in the top-down image and reports their
+# offsets: a check of the rectification that does not use the tags.
+printed = true
+
+# Terrain footprints where they touch the board (map files in maps/).
+[terrain]
+wall_keys = { A = 2, B = 1, C = 1 }   # wall key letter -> length in grid sections
+wall_mm = 5.0              # wall thickness
+pillar_mm = 25.0           # pillar square side
+wall_end_mm = 12.5         # wall end (half pillar): pillar_mm across the wall, this along it, past the wall end
+hatchway_width_mm = 31.0   # along the wall, at the wall centre
+hatchway_depth_mm = 5.0    # across the wall
+breach_long_mm = 31.0      # breach point on a 2-grid wall (none at this time)
+breach_short_mm = 31.0     # breach point on a 1-grid wall (C1); as thick as the wall
+breach_walls = ["C1"]      # wall keys with a breach point; an opening on another wall is a hatchway
+no_middle_pillar = []      # every A wall has a pillar at its middle
+# No light terrain at this time.
+light_mm = {}

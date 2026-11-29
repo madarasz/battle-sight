@@ -9,7 +9,7 @@ Module map. Read the topic file in `docs/dev/` before you change a module. `ui/C
 | `app.py` | argparse CLI: no command = live app (`cmd_live`), subcommands `enroll`, `gallery`, `calibrate`, `image-pipeline`, `map` | below, `docs/cli.md` |
 | `live.py` | game core of the live app: `LiveSession`, `ACTIONS`, `BoardTracker` | `docs/dev/live-session.md` |
 | `pipeline.py` | single-frame stages `corners`, `rectify`, `bases`, `ident` | below |
-| `config.py` | `BoardConfig` from `data/board.toml` | `docs/dev/board-and-camera.md` |
+| `config.py` | `BoardConfig` from `data/settings.toml` and the terrain type file | `docs/dev/board-and-camera.md` |
 | `camera.py`, `scrcpy.py` | video sources, `CameraSettings` (`data/camera.toml`) | `docs/dev/board-and-camera.md` |
 | `calib.py` | AprilTag corners, `DriftMonitor`, `Lens`, ChArUco | `docs/dev/board-and-camera.md` |
 | `rectify.py` | `BoardView` homography, top-down warp, grid check | `docs/dev/board-and-camera.md` |

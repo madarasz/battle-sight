@@ -40,6 +40,10 @@ class Base:
     rim_gray: int = RIM_GRAY
 
 
+# Card symbols C1..C5 of Tomb World: (key, long, short, corner cut), mm.
+TOMB_WORLD_LIGHT_MM = (("C1", 81.0, 63.0, 16.0), ("C2", 62.0, 46.0, 0.0), ("C3", 48.0, 48.0, 0.0), ("C4", 45.0, 45.0, 0.0), ("C5", 40.0, 40.0, 0.0))
+
+
 def make_config(**over) -> BoardConfig:
     base = dict(
         name="test",
@@ -51,6 +55,7 @@ def make_config(**over) -> BoardConfig:
         drift_tolerance_mm=2.0,
         lost_after_frames=3,
         settle_frames=5,
+        terrain_light_mm=TOMB_WORLD_LIGHT_MM,
     )
     base.update(over)
     return BoardConfig(**base)
@@ -240,7 +245,7 @@ def cfg() -> BoardConfig:
 # Test category of each test file (CLAUDE.md "Which tests to run"). A new
 # test file must be added here; the photo tests have their own marker.
 CATEGORIES = {
-    "core": ("test_calib", "test_camera", "test_colors", "test_config", "test_measure", "test_moves", "test_score", "test_scrcpy", "test_shoot", "test_terrain", "test_walls"),
+    "core": ("test_calib", "test_camera", "test_colors", "test_config", "test_measure", "test_moves", "test_score", "test_scrcpy", "test_shoot", "test_terrain", "test_terrain_types", "test_walls"),
     "vision": ("test_bases", "test_bench", "test_ident", "test_ident_bench", "test_lightfit", "test_pipeline", "test_rectify"),
     "live": ("test_live", "test_state"),
     "ui": ("test_ui",),

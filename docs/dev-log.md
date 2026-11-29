@@ -27,8 +27,8 @@ Optional:
 - 🚧 Operative states: injured, dead, borrowed, poisioned, etc.
 - 🚧 Tokens: handle tokens
 
-🚧 Add support for more terrain types:
-- Gallowdark
+⏳ Add support for more terrain types:
+- ✅ Gallowdark
 - Gallowdark narrative elements
 - Volkus
 

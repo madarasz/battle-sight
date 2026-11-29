@@ -6,7 +6,7 @@ Design rule: base detection (geometry: background subtraction plus known-radius 
 
 ## circles.py and the bases stage
 
-- `find_circles` finds round bases of the known diameters (`[bases]` in `data/board.toml`, base bottom) in a top-down image at `bases.px_per_mm` (4).
+- `find_circles` finds round bases of the known diameters (`[bases]` in `data/settings.toml`, base bottom) in a top-down image at `bases.px_per_mm` (4).
 - Steps: edge votes along the gradient for proposals, 120 rays with a dark-rim test, robust free fit, nearest size class, fixed-radius refit, `coverage` = visible rim part.
 - Bottom edge lies on the play surface: no parallax correction.
 - Reference mode: `foreground_mask` diffs against an empty-board reference. `Pipeline(reference=frame)` / `set_reference` warps the reference from its own tags into `cache["bases_reference"]`; the `bases` stage then runs in `reference` mode, else `single_frame` (finds some dark-ringed tokens and barricades).
@@ -24,7 +24,7 @@ Design rule: base detection (geometry: background subtraction plus known-radius 
 - `Gallery`:
   - `data/teams/<team>/team.toml` with `base_mm`, optional `wounds` (maximum wounds, `Operative.wounds`, game state only; `enroll --wounds` sets it at the start) optional `max` (copies, `docs/specs/operative-copies.md`) and optional `default_copies` (copies in a new team list, 0 to `max`, default 1; `read_default_copies`; `enroll --default-copies` sets it). `counts_as = "Original"` makes an operative a variant model (own photos, values of the original; `team_operatives(..., variants=True)` lists it, a team list never does; `Gallery.members`, `canonical`, `columns` has no variant column; `identify` takes the best score of an original and its variants). `counts_as` can also be a list of names with one base size (`Operative.targets`): `Operative.counts_as` is then the first name that is not in `Gallery.out_of_play`; the setter of `out_of_play` resolves it again.
   - `<operative>/*.png`, `<operative>/bg/` empty-board crop of each photo (optional).
-  - `mask_crop` (`ident.mask` switch in `data/board.toml`: grey on all but the operative, raw and masked embeddings side by side, `can_mask`, per-base fallback to the full crop).
+  - `mask_crop` (`ident.mask` switch in `data/settings.toml`: grey on all but the operative, raw and masked embeddings side by side, `can_mask`, per-base fallback to the full crop).
   - `embeddings.npz` cache, `rotations` angles per crop, score = mean of `top_k` best photos, `leave_one_out`.
   - `Gallery.add` raises `DuplicatePhoto` for a crop with the same pixels as a photo of that operative (`same_photo`). `Gallery.record` False (live app on `--image-source`, `LiveSession.record_photos`): `LabelSession.choose` adds no photo.
   - `Gallery.hidden` = file indexes that `scores` skips. `Gallery.out_of_play` = removed operatives (not `allowed`, never named). `Gallery.copies` gives `assign` one column per copy.

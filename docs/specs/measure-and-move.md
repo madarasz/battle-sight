@@ -19,7 +19,7 @@ All results are 2D in the board plane, in board mm, from the base rim. No height
 ### 2.1 Measurement (distance, range)
 
 - R1. A measurement cannot go through a wall, a pillar, a wall end, a closed hatchway or a closed breach point.
-- R2. An open hatchway or breach point lets the measurement through its gap (hatchway 22 mm, breach point 35 or 28 mm).
+- R2. An open hatchway or breach point lets the measurement through its gap (hatchway 31 mm, breach point 31 mm).
 - R3. The measurement is the shortest path of straight segments. The line has no width: it can touch a corner and run along a wall face.
 - R4. Terrain at the side of the board (on an outer grid line) blocks as far as the physical board edge. The printed margin between a pillar and the edge is no way around it.
 - R5. Other operatives do not block a measurement.
@@ -152,7 +152,7 @@ Status: in code 2026-11-15. Rules from the "Intervening" page of the core rules.
 - T3. A heavy piece that the lines touch is intervening (red fill and edge on the video).
 - T4. OBSCURED: a part of an intervening piece in the lines is outside the 1 in zones (rim + 1 in) around both the target and the shooter.
 - T5. IN COVER: a part of an intervening piece in the lines is in the 1 in zone around the target. T4 and T5 can both show.
-- T7. Light terrain (C1 to C5) gives cover as T5 and never obscures. Its footprint is the recorded outline of the piece (`data/terrain/<folder>/<key>.toml`) at the pose found on the board ("Identify terrains"); without a piece file or a pose, the card symbol. A light piece that gives cover shows red.
+- T7. Light terrain (C1 to C5) gives cover as T5 and never obscures. Its footprint is the recorded outline of the piece (`data/terrain/<type>/pieces/<key>.toml`) at the pose found on the board ("Identify terrains"); without a piece file or a pose, the card symbol. A light piece that gives cover shows red.
 - T8. No cover while the target is within 2 in of the shooter: rim to rim with a shooter base (T6), else from the pointer to the target rim. This is also for heavy terrain. State `too_near`.
 - T6. The shooter zone is 1 in around the shooter base: the base under the pointer, other than the target and not of the target's team (a base without a name can be the shooter). That base also gets a yellow dashed 1 in circle; the target always gets one. With the pointer on no such base, the shooter zone is 1 in around the pointer.
 

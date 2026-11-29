@@ -109,7 +109,7 @@ def draw_ruler(sheet: np.ndarray, x: int, y: int, length_mm: float, dpi: float) 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", default=str(ROOT / "data" / "board.toml"))
+    ap.add_argument("--config", default=str(ROOT / "data" / "settings.toml"))
     ap.add_argument("--size-mm", type=float, default=None, help="black square size (default from config)")
     ap.add_argument("--margin-mm", type=float, default=None, help="white margin (default from config)")
     ap.add_argument("--guide-mm", type=float, default=None, help="guide end length along the board edge (default from config)")

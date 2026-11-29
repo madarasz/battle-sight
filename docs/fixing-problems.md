@@ -6,7 +6,8 @@ Fixes for common problems.
   cards, not from the board. Put the board corner back against the black L
   of the card.
 - **Error that width and height are the wrong way round.** Change
-  `width_mm` and `height_mm` in `data/board.toml`. See
+  `width_mm` and `height_mm` in the `terrain.toml` file of your terrain
+  type. See
   [setup.md](setup.md), step 5.
 - **The camera does not start.** Make sure that the Terminal app has camera
   permission (System Settings > Privacy & Security > Camera). Find the

@@ -113,8 +113,12 @@ NOT_SAVED: dict[str, str] = {
     "_wall_path": "cache",
     "_wall_range": "cache",
     "_ring_bases": "cache",
-    "maps_root": "path option of this run",
-    "pieces_root": "path option of this run",
+    "terrain_root": "path option of this run",
+    "switch": "option of this run",
+    "types": "folder listing",
+    "_pending_type": "pending choice",
+    "camera_settings": "camera of this run",
+    "frame_size": "camera of this run",
     "terrain_map": "read from the map file of `map_layout`",
     "pieces": "read from the piece files of `terrain_type`",
     "locating_light": "pending click",
@@ -291,6 +295,9 @@ def apply(s, path: Path | str) -> None:
 def _apply(s, data: dict[str, Any], folder: Path) -> None:
     files = data["files"]
     ref = _image(folder, files.get("reference"))
+    # The terrain type first: a change loads its config and its own reference.
+    if data["terrain_type"] is not None:
+        s._switch_type(data["terrain_type"])
     s.reference_frame = None
     s.pipe.clear_reference()
     if ref is not None:
@@ -305,8 +312,6 @@ def _apply(s, data: dict[str, Any], folder: Path) -> None:
     s.in_play = [None if x is None else list(x) for x in data["in_play"]]
     s._update_roster()
     # The layout: loading it resets the openings and the light terrain poses.
-    if data["terrain_type"] is not None:
-        s._set_terrain_type(data["terrain_type"])
     s._set_map_layout(data["map_layout"])
     s.opened = {i for i in data["opened"] if 0 <= i < len(s.openings)}
     s.light_poses = {int(k): ((c[0], c[1]), float(a)) for k, c, a in data["light_poses"] if s.terrain_map is not None and 0 <= k < len(s.terrain_map.light)}

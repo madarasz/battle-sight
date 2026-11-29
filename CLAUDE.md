@@ -43,6 +43,7 @@ Claude Code loads a `CLAUDE.md` of a subfolder when it reads a file in that fold
 | Recording maps and terrain pieces | `.claude/skills/record-map/`, `.claude/skills/record-terrain/` |
 | Rules for `README.md` and `docs/setup.md` | `.claude/skills/write-user-docs/` |
 | Specs: UI plan, benchmarks, measure and move rules, operative copies | `docs/specs/ui.md`, `docs/specs/bases-benchmark.md`, `docs/specs/ident-benchmark.md`, `docs/specs/measure-and-move.md`, `docs/specs/operative-copies.md` |
+| Terrain types (config split, type switch) | `docs/specs/terrain-types.md`, `docs/dev/terrain.md` |
 
 Folders:
 
@@ -50,7 +51,7 @@ Folders:
 src/battlesight/   config.py camera.py scrcpy.py calib.py rectify.py circles.py ident.py measure.py score.py walls.py moves.py shoot.py terrain.py lightfit.py bench.py ident_bench.py colors.py overlay.py pipeline.py live.py state.py app.py ui/ (shell.py parts.py layouts/)
 tools/             make_tags.py make_charuco.py list_cameras.py bench_bases.py bench_ident.py bench_light.py annotate_bases.py
 tests/             synthetic-board tests, test-photo tests (images/ = test photos), no camera needed
-data/              board.toml, color-settings.toml (UI colours), maps/<terrain>/ (terrain map files), terrain/<terrain>/ (light terrain piece files; images git-ignored), print/ (printable sheets), snapshots/ (screenshots, empty-board reference), saves/ (saved game states and auto-saves, git-ignored), teams/<team>/ (gallery, git-ignored), camera.toml (git-ignored)
+data/              settings.toml (general values), color-settings.toml (UI colours), terrain/<type>/ (terrain.toml, maps/, pieces/ with light terrain piece files; images git-ignored), print/ (printable sheets), snapshots/ (screenshots, empty-board reference), saves/ (saved game states and auto-saves, git-ignored), teams/<team>/ (gallery, git-ignored), camera.toml (git-ignored)
 docs/              setup.md (user setup), cli.md, testing.md, dev/ (developer topics), specs/ (plan, goals, feature specs)
 ```
 
@@ -89,7 +90,7 @@ uv run battlesight enroll --team kommandos --operative "Boss Nob"   # gallery cr
 uv run battlesight gallery --team kommandos   # list gallery, leave-one-out check
 uv run battlesight image-pipeline shot.jpg --team kommandos --json -   # all stages on saved photos
 uv run battlesight calibrate              # lens calibration -> [lens] in data/camera.toml
-uv run battlesight map data/maps/tomb-world/layout-6.toml --out out/maps/   # check a terrain map file, draw it
+uv run battlesight map data/terrain/tomb-world/maps/layout-6.toml --out out/maps/   # check a terrain map file, draw it
 uv run battlesight image-pipeline tests/images              # pipeline on saved photos, exit 0/1/2
 uv run battlesight image-pipeline shot.jpg --out out/ --json -     # overlays + per-image JSON, report on stdout
 uv run battlesight image-pipeline shot.jpg --show                  # view the overlays
@@ -108,7 +109,7 @@ While you work, run the tests of the changed code. Use `-n 0` for one file or fo
 | `live.py`, `overlay.py` | `-m "live or ui"` |
 | `lightfit` | `tests/test_lightfit.py`, then `-m live`, then `tools/bench_light.py` when a search result can change |
 | `.claude/skills/record-terrain/outline.py` | `tests/test_terrain.py` |
-| `circles`, `rectify`, `pipeline`, `ident`, `bench`, `ident_bench`, `tools/bench_*`, `tools/annotate_bases.py` | `-m vision`, then `-m photos` when a detection or naming result can change (also for `[bases]` or `[ident]` values in `data/board.toml`) |
+| `circles`, `rectify`, `pipeline`, `ident`, `bench`, `ident_bench`, `tools/bench_*`, `tools/annotate_bases.py` | `-m vision`, then `-m photos` when a detection or naming result can change (also for `[bases]` or `[ident]` values in `data/settings.toml`) |
 | `app.py` | `-m "vision or ui"` (CLI tests are in both) |
 | `data/*.toml`, `tests/conftest.py`, `pyproject.toml` | all unit tests |
 | Docs, specs, skills only | no tests |

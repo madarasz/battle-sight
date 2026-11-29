@@ -34,7 +34,7 @@ one change at a time, each checked with the benchmark (section 11).
   `cache["bases_reference"]` is set, calls `find_circles`, and writes
   `data["bases"]` (list of `Circle.to_dict()` plus `center_px`) and
   `data["mode"]` (`reference` or `single_frame`).
-- `data/board.toml` `[bases]`: `diameters_mm`, `px_per_mm`, `diameter_tol_mm`,
+- `data/settings.toml` `[bases]`: `diameters_mm`, `px_per_mm`, `diameter_tol_mm`,
   `min_coverage`, `min_contrast`, `rim_ratio`, `diff_threshold`,
   `min_foreground`. `BoardConfig.bases_*` fields.
 - Test photos in `tests/images`:
@@ -221,7 +221,7 @@ as the "target" row in the table.
 ### 6.1 Command
 
 ```
-uv run tools/bench_bases.py [PATH ...] [--config data/board.toml]
+uv run tools/bench_bases.py [PATH ...] [--config data/settings.toml]
                             [--mode auto|single|reference]
                             [--set KEY=VALUE ...] [--sweep KEY=V1,V2,... ...]
                             [--out out/bench] [--json FILE|-]
@@ -232,7 +232,7 @@ uv run tools/bench_bases.py [PATH ...] [--config data/board.toml]
 | Option | Default | Meaning |
 |---|---|---|
 | `PATH` | `tests/images` | Photos or folders. Only photos with a `<name>.bases.json`. Skip `*.empty.*`. |
-| `--config` | `data/board.toml` | Board config. |
+| `--config` | `data/settings.toml` | Board config. |
 | `--mode` | `auto` | `auto`: reference mode when `<name>.empty.*` exists. `single`: never use the reference. `reference`: only photos with a reference. |
 | `--set` | none | Override a `[bases]` key for this run, for example `--set min_coverage=0.4 --set diameters_mm=32,40`. Unknown key: exit 2. |
 | `--sweep` | none | Run all combinations of the given values. Print one total row per combination, best `f1` first, then fewer `false`. Images only for the best one. |
@@ -378,7 +378,7 @@ them. When a photo reaches `done_ok`, the baseline rule keeps it there.
 ## 8. Ground truth click tool (`tools/annotate_bases.py`)
 
 ```
-uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/board.toml] [--prefill]
+uv run tools/annotate_bases.py tests/images/<name>.jpg [--config data/settings.toml] [--prefill]
 ```
 
 1. Run corners and rectify (nominal lens). Make the bases image at
