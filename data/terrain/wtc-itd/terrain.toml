@@ -1,0 +1,38 @@
+# Terrain type: WTC ITD. Laid over data/settings.toml. All lengths in millimetres.
+# The Gallowdark board, walls and pillars, with standalone terrain and stubs.
+
+[board]
+name = "WTC ITD"
+# width = edge from corner 0 (top-left) to corner 1 (top-right), as the tags lie.
+width_mm = 703.0
+height_mm = 606.0
+# Play surface height above the table. Measured with a caliper.
+thickness_mm = 1.0
+
+[grid]
+# The same physical board as Gallowdark: 7 x 6 printed sections inside a 12 mm margin (97 mm sections).
+margin_mm = 12.0
+sections = [7, 6]
+printed = true
+
+# Terrain footprints where they touch the board (map files in maps/).
+[terrain]
+wall_keys = { A = 2, B = 1 }   # wall key letter -> length in grid sections; C1..C5 are not walls here
+wall_mm = 5.0              # wall thickness
+pillar_mm = 25.0           # pillar square side
+wall_end_mm = 12.5         # wall end (half pillar): pillar_mm across the wall, this along it, past the wall end
+hatchway_width_mm = 31.0   # along the wall, at the wall centre
+hatchway_depth_mm = 5.0    # across the wall
+breach_long_mm = 31.0      # no breach points on this type
+breach_short_mm = 31.0
+breach_walls = []          # every opening is a hatchway
+no_middle_pillar = []      # every A wall has a pillar at its middle
+teleporter_mm = 60.0       # teleporter pad diameter
+# Light standalone terrain: [long side, short side] in mm. L1 often stands on an objective marker.
+light_mm = { L1 = [48.0, 18.0] }
+# Heavy standalone terrain: [long side, short side] in mm. Card symbol: bounding box.
+heavy_mm = { C1 = [74.0, 35.0] }
+# Stubs out of a pillar face: [length from the pillar face, thickness] in mm.
+# "pipe" = the diagonal pipe (red and white dashed line on the card), light, as thick as a wall.
+stub_mm = { C2 = [32.0, 10.0], C3 = [30.0, 10.0], C4 = [39.0, 12.0], C5 = [44.0, 18.0], pipe = [67.0, 5.0] }
+heavy_stubs = ["C4", "C5"] # cover and obscured; C2, C3 and the pipe give cover only

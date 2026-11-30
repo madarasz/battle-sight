@@ -1,4 +1,4 @@
-"""Terrain map files: walls, pillars, openings, objectives, teleporters, zones, light terrain.
+"""Terrain map files: walls, pillars, openings, objectives, teleporters, zones, light and heavy terrain, stubs.
 
 A map file (`data/terrain/<type>/maps/<layout>.toml`) holds one layout of a
 terrain type. An agent writes it from a photo of the layout card (skill
@@ -31,6 +31,8 @@ PIECE_SCHEMA = 1
 OPENINGS = ("none", "hatchway", "breach")
 WALL_KEY = re.compile(r"[A-Z][1-9][0-9]?$")
 LIGHT_EDGE_TOL_MM = 1.0  # light terrain may stick out of the board this much (it touches the edge)
+SPLITS = {"split_slash": "/", "split_backslash": "\\"}  # map list -> split line of a pillar, as the card shows it
+DIRECTIONS = {"right": (1.0, 0.0), "left": (-1.0, 0.0), "up": (0.0, -1.0), "down": (0.0, 1.0)}  # board y goes down
 
 
 class MapError(ValueError):
@@ -59,10 +61,11 @@ class Light:
     at: tuple[float, float]  # board mm, centre of the footprint
     long_axis: str = "x"  # "x" or "y": the long side of the footprint is along this board axis
     box_mm: tuple[float, float, float] | None = None  # no key: (long, short, 0) of the bounding box, in place of [terrain] light_mm
+    heavy: bool = False  # heavy standalone terrain (`[[heavy]]`, sizes in [terrain] heavy_mm)
 
     def size(self, cfg: BoardConfig) -> tuple[float, float, float]:
         """(long, short, corner cut) in mm of the card footprint."""
-        size = self.box_mm if self.box_mm is not None else cfg.light_size(self.key)
+        size = self.box_mm if self.box_mm is not None else cfg.heavy_size(self.key) if self.heavy else cfg.light_size(self.key)
         assert size is not None
         return size
 
@@ -70,6 +73,18 @@ class Light:
     def angle_deg(self) -> float:
         """Angle of the long side from the board x axis, as the card shows it."""
         return 0.0 if self.long_axis == "x" else 90.0
+
+
+@dataclass(frozen=True)
+class Stub:
+    """A wall part out of a pillar face (WTC ITD C2..C5, the diagonal pipe), on the pillar centre line."""
+
+    key: str
+    at: tuple[float, float]  # board mm, centre of the pillar
+    toward: tuple[float, float]  # unit vector from the pillar along the stub
+    length: float  # mm from the pillar face ([terrain] stub_mm)
+    thickness: float  # mm across the stub ([terrain] stub_mm)
+    heavy: bool = False  # in [terrain] heavy_stubs: cover and obscured, else cover only
 
 
 @dataclass(frozen=True)
@@ -105,6 +120,10 @@ class TerrainMap:
     teleporters: tuple[tuple[float, float], ...] = ()
     zones: tuple[Zone, ...] = ()
     light: tuple[Light, ...] = ()
+    heavy: tuple[Light, ...] = ()  # heavy standalone terrain (`Light.heavy`)
+    stubs: tuple[Stub, ...] = ()
+    splits: tuple[tuple[tuple[float, float], str], ...] = ()  # pillar centre, "/" or "\\": the line between its two halves
+    top_pipes: tuple[tuple[tuple[float, float], tuple[float, float]], ...] = ()  # pillar centres: a pipe on top, no effect on the game
 
 
 @dataclass(frozen=True)
@@ -112,9 +131,13 @@ class Shape:
     """One footprint in board mm. `kind`: zone, wall, hatchway, breach,
     pillar, wall_end, objective, objective_range (the circle 1 in around
     an objective marker), teleporter, light (light terrain C1..C5, `name` = key),
-    wall_key (label of a wall at its middle), teleporter_key (`T` at the pad
-    centre), light_key (`C1`.. at the centre of the light terrain). Keys come last. A polygon has `points` (N, 2); a
-    disc has `center` and `radius` (and `points` sampled on its rim)."""
+    wall_key (label of a wall or a stub at its middle), teleporter_key (`T` at the pad
+    centre), light_key (`C1`.. at the centre of the light terrain). Keys come last.
+    WTC ITD: heavy (heavy standalone terrain), heavy_key (its label at the centre),
+    stub (heavy stub), light_stub (light stub, the pipe), pillar_split (the line
+    between the two halves of a pillar: 2 points), top_pipe (2 points: pillar
+    centres). A polygon has `points` (N, 2); a disc has `center` and `radius`
+    (and `points` sampled on its rim)."""
 
     kind: str
     points: np.ndarray
@@ -195,7 +218,7 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
     for key in ("name", "terrain"):
         if not isinstance(raw.get(key), str) or not raw[key].strip():
             raise MapError(f"{name}: {key} must be text")
-    known = {"schema", "name", "terrain", "source", "pillars", "wall_ends", "wall", "objective", "teleporter", "zone", "light"}
+    known = {"schema", "name", "terrain", "source", "pillars", "wall_ends", "wall", "objective", "teleporter", "zone", "light", "heavy", "stub", "top_pipe", *SPLITS}
     unknown = sorted(set(raw) - known)
     if unknown:
         raise MapError(f"{name}: unknown keys {', '.join(unknown)}")
@@ -324,6 +347,91 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
             raise MapError(f"{grid.where}: the footprint goes over the board edge")
         light.append(Light(key, at, long_axis, box))
 
+    heavy = []
+    for k, entry in enumerate(_list(raw, "heavy", name)):
+        grid.where = f"{name}: heavy {k + 1}"
+        if not isinstance(entry, dict):
+            raise MapError(f"{grid.where}: must be a table")
+        key = entry.get("key")
+        size = cfg.heavy_size(key) if isinstance(key, str) else None
+        if size is None:
+            known_keys = ", ".join(k for k, *_ in cfg.terrain_heavy_mm) or "none"
+            raise MapError(f"{grid.where}: key must be a heavy terrain label of [terrain] heavy_mm ({known_keys}), not {key!r}")
+        grid.where = f"{name}: heavy {k + 1} ({key})"
+        extra = sorted(set(entry) - {"key", "at", "at_mm", "long"})
+        if extra:
+            raise MapError(f"{grid.where}: unknown keys {', '.join(extra)}")
+        long_axis = entry.get("long", "x")
+        if long_axis not in ("x", "y"):
+            raise MapError(f"{grid.where}: long must be \"x\" or \"y\", not {long_axis!r}")
+        at = grid.located(entry)
+        hx, hy = _light_half(size, long_axis)
+        tol = LIGHT_EDGE_TOL_MM
+        if at[0] - hx < -tol or at[1] - hy < -tol or at[0] + hx > cfg.width_mm + tol or at[1] + hy > cfg.height_mm + tol:
+            raise MapError(f"{grid.where}: the footprint goes over the board edge")
+        heavy.append(Light(key, at, long_axis, heavy=True))
+
+    stubs = []
+    for k, entry in enumerate(_list(raw, "stub", name)):
+        grid.where = f"{name}: stub {k + 1}"
+        if not isinstance(entry, dict):
+            raise MapError(f"{grid.where}: must be a table")
+        key = entry.get("key")
+        size = cfg.stub_size(key) if isinstance(key, str) else None
+        if size is None:
+            known_keys = ", ".join(k for k, *_ in cfg.terrain_stub_mm) or "none"
+            raise MapError(f"{grid.where}: key must be a stub label of [terrain] stub_mm ({known_keys}), not {key!r}")
+        grid.where = f"{name}: stub {k + 1} ({key})"
+        extra = sorted(set(entry) - {"key", "at", "dir"})
+        if extra:
+            raise MapError(f"{grid.where}: unknown keys {', '.join(extra)}")
+        toward = DIRECTIONS.get(entry.get("dir"))
+        if toward is None:
+            raise MapError(f"{grid.where}: dir must be one of {', '.join(DIRECTIONS)}, not {entry.get('dir')!r}")
+        at = grid.point(entry.get("at"))
+        if _key(at) not in pillar_keys:
+            raise MapError(f"{grid.where}: a stub starts at a pillar; no pillar at {_grid_text(at, grid)}")
+        for w in walls:
+            for p, q in ((w.start, w.end), (w.end, w.start)):
+                v = np.subtract(q, p)
+                if _key(p) == _key(at) and np.dot(v / np.linalg.norm(v), toward) > 0.99:
+                    raise MapError(f"{grid.where}: wall {w.key} goes {entry['dir']} from the same pillar")
+        if any(_key(s.at) == _key(at) and s.toward == toward for s in stubs):
+            raise MapError(f"{grid.where}: two stubs go {entry['dir']} from the same pillar")
+        length, thickness = size
+        tip = np.add(at, np.multiply(toward, 0.5 * cfg.terrain_pillar_mm + length))
+        tol = LIGHT_EDGE_TOL_MM
+        if not (-tol <= tip[0] <= cfg.width_mm + tol and -tol <= tip[1] <= cfg.height_mm + tol):
+            raise MapError(f"{grid.where}: the stub goes over the board edge")
+        stubs.append(Stub(key, at, toward, length, thickness, key in cfg.terrain_heavy_stubs))
+
+    splits: list[tuple[tuple[float, float], str]] = []
+    for list_name, line in SPLITS.items():
+        for value in _list(raw, list_name, name):
+            grid.where = f"{name}: {list_name} {value!r}"
+            p = grid.point(value)
+            if _key(p) not in pillar_keys:
+                raise MapError(f"{grid.where}: no pillar at this point")
+            if any(_key(q) == _key(p) for q, _ in splits):
+                raise MapError(f"{grid.where}: the pillar has a split already")
+            splits.append((p, line))
+
+    top_pipes = []
+    for k, entry in enumerate(_list(raw, "top_pipe", name)):
+        grid.where = f"{name}: top pipe {k + 1}"
+        if not isinstance(entry, dict):
+            raise MapError(f"{grid.where}: must be a table")
+        extra = sorted(set(entry) - {"from", "to"})
+        if extra:
+            raise MapError(f"{grid.where}: unknown keys {', '.join(extra)}")
+        a, b = grid.point(entry.get("from")), grid.point(entry.get("to"))
+        if min(abs(b[0] - a[0]), abs(b[1] - a[1])) > 1e-6 or _key(a) == _key(b):
+            raise MapError(f"{grid.where}: must be horizontal or vertical")
+        for p in (a, b):
+            if _key(p) not in pillar_keys:
+                raise MapError(f"{grid.where}: no pillar at {_grid_text(p, grid)}")
+        top_pipes.append((a, b))
+
     return TerrainMap(
         name=raw["name"].strip(),
         terrain=raw["terrain"].strip(),
@@ -336,6 +444,10 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
         teleporters=tuple(teleporters),
         zones=tuple(zones),
         light=tuple(light),
+        heavy=tuple(heavy),
+        stubs=tuple(stubs),
+        splits=tuple(splits),
+        top_pipes=tuple(top_pipes),
     )
 
 
@@ -583,6 +695,8 @@ def shapes(tmap: TerrainMap, cfg: BoardConfig, pieces: dict[str, Piece] | None =
         at = item.at if piece is None or pose is None else (float(pose[0][0]), float(pose[0][1]))
         centres.append(at)
         out.append(Shape("light", light_outline(item, cfg, piece, pose), at, name=item.key, located=piece is not None and pose is not None))
+    for item in tmap.heavy:  # the card symbol; a position search comes later
+        out.append(Shape("heavy", _light_outline(item, cfg), item.at, name=item.key))
     for w in tmap.walls:
         a, b = np.asarray(w.start), np.asarray(w.end)
         length = float(np.linalg.norm(b - a))
@@ -594,6 +708,8 @@ def shapes(tmap: TerrainMap, cfg: BoardConfig, pieces: dict[str, Piece] | None =
         elif w.opening == "breach":
             width = cfg.terrain_breach_long_mm if w.grids == 2 else cfg.terrain_breach_short_mm
             out.append(Shape("breach", _rect(mid, u, width, cfg.terrain_wall_mm)))
+    for st in tmap.stubs:
+        out.append(Shape("stub" if st.heavy else "light_stub", _rect(stub_middle(st, cfg), st.toward, st.length, st.thickness), name=st.key))
     for p in tmap.pillars:
         out.append(Shape("pillar", _rect(p, (1.0, 0.0), cfg.terrain_pillar_mm, cfg.terrain_pillar_mm)))
     for e in tmap.wall_ends:
@@ -604,6 +720,12 @@ def shapes(tmap: TerrainMap, cfg: BoardConfig, pieces: dict[str, Piece] | None =
     for p in tmap.objectives:
         out.append(_disc(p, cfg.terrain_objective_mm + 2 * cfg.terrain_objective_range_mm, "objective_range"))
         out.append(_disc(p, cfg.terrain_objective_mm, "objective"))
+    # With "Terrain keys" only: the pipes on top of the walls, the split lines of the pillars.
+    for a, b in tmap.top_pipes:
+        out.append(Shape("top_pipe", np.array([a, b], float)))
+    h = 0.5 * cfg.terrain_pillar_mm
+    for (x, y), line in tmap.splits:
+        out.append(Shape("pillar_split", np.array([[x - h, y + h], [x + h, y - h]] if line == "/" else [[x - h, y - h], [x + h, y + h]], float)))
     # Keys last, so they are drawn on top of all other terrain.
     gap = 0.5 * cfg.terrain_pillar_mm + 3.0  # clear of the middle pillar
     for w in tmap.walls:
@@ -611,9 +733,21 @@ def shapes(tmap: TerrainMap, cfg: BoardConfig, pieces: dict[str, Piece] | None =
         vertical = abs(w.end[0] - w.start[0]) < 1e-6
         anchor = (c[0] + gap, c[1]) if vertical else (c[0], c[1] - gap)  # right of a vertical wall, above a horizontal one
         out.append(Shape("wall_key", np.array([anchor]), c, name=w.key, vertical=vertical))
+    for st in tmap.stubs:
+        c = stub_middle(st, cfg)
+        vertical = abs(st.toward[0]) < 1e-6
+        anchor = (c[0] + 0.5 * st.thickness + 3.0, c[1]) if vertical else (c[0], c[1] - 0.5 * st.thickness - 3.0)
+        out.append(Shape("wall_key", np.array([anchor]), c, name=st.key, vertical=vertical))
+    out += [Shape("heavy_key", np.array([item.at]), item.at, name=item.key) for item in tmap.heavy]
     out += [Shape("teleporter_key", np.array([p]), p, name="T") for p in tmap.teleporters]
     out += [Shape("light_key", np.array([at]), at, name=item.key) for item, at in zip(tmap.light, centres) if item.key]  # no label for a box of no type
     return out
+
+
+def stub_middle(st: Stub, cfg: BoardConfig) -> tuple[float, float]:
+    """Board mm of the middle of a stub: it starts at the pillar face."""
+    d = 0.5 * cfg.terrain_pillar_mm + 0.5 * st.length
+    return st.at[0] + d * st.toward[0], st.at[1] + d * st.toward[1]
 
 
 def summary(tmap: TerrainMap) -> str:
@@ -623,4 +757,5 @@ def summary(tmap: TerrainMap) -> str:
         f"{openings.count('breach')} breach points), {len(tmap.pillars)} pillars, {len(tmap.wall_ends)} wall ends, "
         f"{len(tmap.objectives)} objectives, {len(tmap.teleporters)} teleporters, {len(tmap.zones)} zones, "
         f"{len(tmap.light)} light terrain"
+        + (f", {len(tmap.heavy)} heavy terrain, {len(tmap.stubs)} stubs, {len(tmap.top_pipes)} top pipes" if tmap.heavy or tmap.stubs or tmap.top_pipes else "")
     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from battlesight import terrain as ter
@@ -13,10 +14,11 @@ from .conftest import make_config, render_board
 from .test_live import make_session, settled
 
 SQUAD_GAMES = DEFAULT_TERRAIN_ROOT / "gallowdark" / "maps" / "squad-games-1.toml"
+WTC_ITD_1 = DEFAULT_TERRAIN_ROOT / "wtc-itd" / "maps" / "wtc-itd-1.toml"
 
 
 def test_each_type_of_the_repo_loads():
-    assert terrain_types() == {"gallowdark": "Gallowdark", "tomb-world": "Tomb World"}
+    assert terrain_types() == {"gallowdark": "Gallowdark", "tomb-world": "Tomb World", "wtc-itd": "WTC ITD"}
     for type_id, name in terrain_types().items():
         cfg = BoardConfig.load(DEFAULT_CONFIG, type_id)
         assert (cfg.type_id, cfg.name, cfg.terrain_objective_mm) == (type_id, name, 40.0)
@@ -130,3 +132,104 @@ def test_a_saved_state_brings_its_terrain_type(tmp_path):
     session.dispatch("map.terrain_type", name="One")
     assert session.load_state(folder)
     assert (session.cfg.name, session.state()["map_layout"]) == ("Two", "Map of two")
+
+
+# --- WTC ITD: heavy standalone terrain, stubs, pillar splits, top pipes ------------------
+
+
+def wtc_cfg():
+    return BoardConfig.load(DEFAULT_CONFIG, "wtc-itd")
+
+
+def wtc_parse(text: str):
+    import tomllib
+
+    return ter.parse_map(tomllib.loads('schema = 1\nname = "T"\nterrain = "WTC ITD"\n' + text), wtc_cfg())
+
+
+def box(shape):
+    return np.round(np.r_[shape.points.min(axis=0), shape.points.max(axis=0)], 3)
+
+
+def test_wtc_itd_map_loads_with_its_items():
+    cfg = wtc_cfg()
+    tmap = ter.load_map(WTC_ITD_1, cfg)
+    assert (len(tmap.walls), len(tmap.pillars), len(tmap.objectives), len(tmap.heavy), len(tmap.light)) == (15, 23, 3, 2, 2)
+    assert {w.opening for w in tmap.walls} == {"none", "hatchway"}
+    assert [(s.key, s.heavy) for s in tmap.stubs] == [("C2", False), ("pipe", False)]
+    assert len(tmap.splits) == 16 and {line for _, line in tmap.splits} == {"/", "\\"}
+    kinds = {s.kind for s in ter.shapes(tmap, cfg)}
+    assert {"heavy", "heavy_key", "light_stub", "pillar_split"} <= kinds
+
+
+def test_stub_starts_at_the_pillar_face_with_its_own_thickness():
+    cfg = wtc_cfg()
+    x, y = cfg.grid_lines_mm()[0][3], cfg.grid_lines_mm()[1][3]
+    shapes = ter.shapes(wtc_parse('pillars = [[3, 3]]\n[[stub]]\nkey = "C4"\nat = [3, 3]\ndir = "up"\n[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "right"\n'), cfg)
+    heavy, light = [s for s in shapes if s.kind == "stub"], [s for s in shapes if s.kind == "light_stub"]
+    assert np.allclose(box(heavy[0]), [x - 6.0, y - 12.5 - 39.0, x + 6.0, y - 12.5])  # C4: 39 x 12 mm
+    assert np.allclose(box(light[0]), [x + 12.5, y - 5.0, x + 12.5 + 32.0, y + 5.0])  # C2: 32 x 10 mm
+    assert [s.name for s in shapes if s.kind == "wall_key"] == ["C4", "C2"]
+
+
+def test_heavy_terrain_is_a_box_of_its_size():
+    cfg = wtc_cfg()
+    x, y = cfg.grid_lines_mm()[0][3], cfg.grid_lines_mm()[1][2]
+    shapes = ter.shapes(wtc_parse('[[heavy]]\nkey = "C1"\nat = [3, 2]\nlong = "y"\n'), cfg)
+    assert np.allclose(box(shapes[0]), [x - 17.5, y - 37.0, x + 17.5, y + 37.0]) and shapes[0].kind == "heavy"
+    assert [(s.kind, s.name) for s in shapes[1:]] == [("heavy_key", "C1")]
+
+
+def test_pillar_split_and_top_pipe_lines():
+    cfg = wtc_cfg()
+    xs, ys = cfg.grid_lines_mm()
+    tmap = wtc_parse("pillars = [[1, 1], [2, 1]]\nsplit_slash = [[1, 1]]\nsplit_backslash = [[2, 1]]\n[[top_pipe]]\nfrom = [1, 1]\nto = [2, 1]\n")
+    shapes = ter.shapes(tmap, cfg)
+    slash, back = [s.points for s in shapes if s.kind == "pillar_split"]
+    assert np.allclose(slash, [[xs[1] - 12.5, ys[1] + 12.5], [xs[1] + 12.5, ys[1] - 12.5]])  # "/": bottom left to top right
+    assert np.allclose(back, [[xs[2] - 12.5, ys[1] - 12.5], [xs[2] + 12.5, ys[1] + 12.5]])
+    assert np.allclose([s.points for s in shapes if s.kind == "top_pipe"][0], [[xs[1], ys[1]], [xs[2], ys[1]]])
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ('[[heavy]]\nkey = "C9"\nat = [3, 3]', "heavy terrain label"),
+        ('[[heavy]]\nkey = "C1"\nat = [0, 3]', "over the board edge"),
+        ('pillars = [[3, 3]]\n[[stub]]\nkey = "C9"\nat = [3, 3]\ndir = "up"', "stub label"),
+        ('pillars = [[3, 3]]\n[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "north"', "dir must be"),
+        ('[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "up"', "starts at a pillar"),
+        ('pillars = [[3, 3], [4, 3]]\n[[wall]]\nkey = "B1"\nfrom = [3, 3]\nto = [4, 3]\n[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "right"', "wall B1 goes right"),
+        ('pillars = [[3, 3]]\n[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "up"\n[[stub]]\nkey = "C3"\nat = [3, 3]\ndir = "up"', "two stubs"),
+        ('pillars = [[0, 3]]\n[[stub]]\nkey = "pipe"\nat = [0, 3]\ndir = "left"', "over the board edge"),
+        ("split_slash = [[3, 3]]", "no pillar"),
+        ("pillars = [[3, 3]]\nsplit_slash = [[3, 3]]\nsplit_backslash = [[3, 3]]", "has a split already"),
+        ("pillars = [[3, 3], [4, 4]]\n[[top_pipe]]\nfrom = [3, 3]\nto = [4, 4]", "horizontal or vertical"),
+        ("pillars = [[3, 3]]\n[[top_pipe]]\nfrom = [3, 3]\nto = [4, 3]", "no pillar at"),
+    ],
+)
+def test_wtc_itd_errors(text, message):
+    with pytest.raises(ter.MapError, match=message):
+        wtc_parse(text + "\n")
+
+
+def test_stubs_and_heavy_terrain_block_a_move_and_a_shot_but_not_a_measurement():
+    from battlesight import walls
+
+    cfg = wtc_cfg()
+    tmap = wtc_parse('pillars = [[3, 3]]\n[[stub]]\nkey = "C4"\nat = [3, 3]\ndir = "up"\n[[stub]]\nkey = "C2"\nat = [3, 3]\ndir = "right"\n[[heavy]]\nkey = "C1"\nat = [5, 2]\n')
+    shapes = ter.shapes(tmap, cfg)
+    measure, move, shot = (len(walls.obstacles(shapes, also=k)) for k in ((), walls.BLOCK_KINDS, walls.HEAVY_KINDS))
+    assert (measure, move, shot) == (1, 4, 3)  # the pillar; + 2 stubs and C1; + the heavy stub and C1
+
+
+def test_wtc_itd_session_gives_heavy_rects_and_cover_outlines(tmp_path):
+    cfg = wtc_cfg()
+    frame, _ = render_board(cfg)
+    session = make_session(tmp_path, cfg, frame, terrain_root=DEFAULT_TERRAIN_ROOT)
+    session.dispatch("map.layout", name="WTC ITD 1")
+    assert session.map_layout == "WTC ITD 1"
+    from battlesight import walls
+
+    assert len(session._heavy_rects()) == len(walls.obstacles(session._shapes_now())) + 2  # the two C1
+    assert len(session._cover_outlines()) == 2 + 2  # two L1, then C2 and the pipe

@@ -23,6 +23,8 @@ from . import measure
 
 SOLID_KINDS = ("wall", "pillar", "wall_end")
 OPENING_KINDS = ("hatchway", "breach")
+HEAVY_KINDS = ("heavy", "stub")  # WTC ITD heavy terrain that a measurement goes through: obscured and cover
+BLOCK_KINDS = ("heavy", "stub", "light_stub")  # WTC ITD terrain that a measurement goes through, but a move goes around
 RIM_SAMPLES = 64  # rim points of a base that a path can start or end at
 REACH_RIM_SAMPLES = 16  # rim points that are sources of the range area (the centre is one more)
 RANGE_PX_PER_MM = 4  # resolution of the range area mask
@@ -37,16 +39,18 @@ def _box(points) -> tuple[float, float, float, float]:
 EDGE_PAST_MM = 1.0  # an obstacle at the board edge goes this far past the edge
 
 
-def obstacles(shapes, size_mm: Sequence[float] | None = None, outer: Sequence[float] | None = None) -> np.ndarray:
+def obstacles(shapes, size_mm: Sequence[float] | None = None, outer: Sequence[float] | None = None, also: Sequence[str] = ()) -> np.ndarray:
     """Rectangles (M, 4: x0, y0, x1, y1) that block a measurement, from
     `terrain.Shape` items. An open opening (`Shape.open`) cuts a gap of its
-    width in its wall; a closed one blocks with its footprint.
+    width in its wall; a closed one blocks with its footprint. `also`: more
+    shape kinds, each as the bounding box of its points (`BLOCK_KINDS` for a
+    move, `HEAVY_KINDS` for a shot).
 
     `size_mm` (board width, height) and `outer` (x0, y0, x1, y1 of the outer
     grid lines): terrain on an outer grid line blocks as far as the edge of
     the board. The printed margin between a pillar and the board edge is no
     way around it."""
-    rects = [_box(s.points) for s in shapes if s.kind in SOLID_KINDS[1:] or (s.kind in OPENING_KINDS and not s.open)]
+    rects = [_box(s.points) for s in shapes if s.kind in SOLID_KINDS[1:] or s.kind in also or (s.kind in OPENING_KINDS and not s.open)]
     gaps = [_box(s.points) for s in shapes if s.kind in OPENING_KINDS and s.open]
     for s in shapes:
         if s.kind != "wall":

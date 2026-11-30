@@ -1119,7 +1119,7 @@ class LiveSession:
             if self.map_layout is not None:
                 shapes = self._shapes_now()
                 xs, ys = self.cfg.grid_lines_mm()
-                rects, gaps = walls.obstacles(shapes, size, (xs[0], ys[0], xs[-1], ys[-1])), walls.open_gaps(shapes)
+                rects, gaps = walls.obstacles(shapes, size, (xs[0], ys[0], xs[-1], ys[-1]), also=walls.BLOCK_KINDS), walls.open_gaps(shapes)
             field = moves.move_field(a.center_mm, a.diameter_mm, self.ring_in, rects, gaps, enemies, size, friends, avoid)
             self._move_field = (key, field, field.outline())
             self._move_route = None
@@ -1240,7 +1240,7 @@ class LiveSession:
         )
         if self._shot is None or self._shot[0] != key:
             base = None if shooter is None else (found[shooter].center_mm, found[shooter].diameter_mm)
-            self._shot = (key, shoot.aim(self.hover_mm, a.center_mm, a.diameter_mm, self._heavy_rects(), base, light=self._light_outlines(cover=True)), shooter)
+            self._shot = (key, shoot.aim(self.hover_mm, a.center_mm, a.diameter_mm, self._heavy_rects(), base, light=self._cover_outlines()), shooter)
         return self._shot[1], self._shot[2]
 
     def _light_outlines(self, cover: bool = False) -> list[np.ndarray]:
@@ -1249,11 +1249,17 @@ class LiveSession:
         card symbol)."""
         return [s.points for s in self.terrain_shapes if s.kind == "light" and not (cover and s.covered)]
 
+    def _cover_outlines(self) -> list[np.ndarray]:
+        """Outlines of the terrain that gives cover only: the light terrain
+        that gives cover (`_light_outlines(cover=True)`), then the light stubs."""
+        return self._light_outlines(cover=True) + [s.points for s in self.terrain_shapes if s.kind == "light_stub"]
+
     def _heavy_rects(self) -> np.ndarray:
-        """Heavy terrain of the layout: walls, pillars, closed hatchways and breach points."""
+        """Heavy terrain of the layout: walls, pillars, closed hatchways and
+        breach points, heavy standalone terrain and heavy stubs."""
         if self.map_layout is None:
             return np.zeros((0, 4))
-        return walls.obstacles(self._shapes_now())
+        return walls.obstacles(self._shapes_now(), also=walls.HEAVY_KINDS)
 
     def _draw_shot(self, img: np.ndarray, found: list) -> None:
         """1 in around the target and the shooter, the targeting lines, the
@@ -1267,7 +1273,7 @@ class LiveSession:
             b = found[shooter]
             draw_dashed_circle_mm(img, b.center_mm, 0.5 * b.diameter_mm + measure.MM_PER_INCH, to_px, RANGE_ZONE_COLOR)
         if shot is not None:
-            outlines = self._light_outlines(cover=True)
+            outlines = self._cover_outlines()
             draw_targeting_mm(img, shoot.facing_outline(shot.origin, a.center_mm, a.diameter_mm), shot.pieces, to_px, light_mm=[outlines[k] for k in shot.light])
 
     def _shot_state(self) -> dict[str, Any] | None:
@@ -2474,7 +2480,16 @@ class LiveSession:
     def _draw_terrain(self, img: np.ndarray, to_px, always: bool = False) -> None:
         """`always`: the layout shows also with "Layout" off (the minimap)."""
         on = self.terrain or always
-        switch = {"zone": self.zones, "wall_key": self.keys, "teleporter_key": self.keys, "light_key": self.keys and self.light_shown, "light": self.light_shown and (on or self.terrain_map is None)}  # no layout: only pieces of "Locate terrain"
+        switch = {
+            "zone": self.zones,
+            "wall_key": self.keys,
+            "teleporter_key": self.keys,
+            "heavy_key": self.keys,
+            "pillar_split": self.keys,
+            "top_pipe": self.keys,
+            "light_key": self.keys and self.light_shown,
+            "light": self.light_shown and (on or self.terrain_map is None),
+        }  # no layout: only pieces of "Locate terrain"
         shown = [s for s in self._shapes_now() if switch.get(s.kind, on) and not s.covered]
         if shown:
             draw_terrain(img, shown, to_px)

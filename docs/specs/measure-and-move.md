@@ -148,11 +148,11 @@ Done test (open): on the real board, 5 distances around walls and 5 moves agree 
 Status: in code 2026-11-15. Rules from the "Intervening" page of the core rules.
 
 - T1. The shooter draws straight lines, 1 mm in diameter, from one point of its base to each facing part of the target base. The app uses the mouse pointer as that point. The lines fill the triangle from the pointer to the two tangent points on the target rim (`shoot.tangent_points`), less the target base.
-- T2. Heavy terrain: walls, pillars, wall ends, closed hatchways and closed breach points (`walls.obstacles` without the board-edge extension). An open opening cuts a gap in its wall. Light terrain is not heavy.
+- T2. Heavy terrain: walls, pillars, wall ends, closed hatchways and closed breach points (`walls.obstacles` without the board-edge extension). An open opening cuts a gap in its wall. Light terrain is not heavy. WTC ITD: also the heavy standalone terrain (C1, card box) and the heavy stubs (C4, C5) (`also=walls.HEAVY_KINDS`).
 - T3. A heavy piece that the lines touch is intervening (red fill and edge on the video).
 - T4. OBSCURED: a part of an intervening piece in the lines is outside the 1 in zones (rim + 1 in) around both the target and the shooter.
 - T5. IN COVER: a part of an intervening piece in the lines is in the 1 in zone around the target. T4 and T5 can both show.
-- T7. Light terrain (C1 to C5) gives cover as T5 and never obscures. Its footprint is the recorded outline of the piece (`data/terrain/<type>/pieces/<key>.toml`) at the pose found on the board ("Identify terrains"); without a piece file or a pose, the card symbol. A light piece that gives cover shows red.
+- T7. Light terrain (C1 to C5; WTC ITD: L1, and the light stubs C2, C3 and the diagonal pipe) gives cover as T5 and never obscures. Its footprint is the recorded outline of the piece (`data/terrain/<type>/pieces/<key>.toml`) at the pose found on the board ("Identify terrains"); without a piece file or a pose, the card symbol. A light piece that gives cover shows red.
 - T8. No cover while the target is within 2 in of the shooter: rim to rim with a shooter base (T6), else from the pointer to the target rim. This is also for heavy terrain. State `too_near`.
 - T6. The shooter zone is 1 in around the shooter base: the base under the pointer, other than the target and not of the target's team (a base without a name can be the shooter). That base also gets a yellow dashed 1 in circle; the target always gets one. With the pointer on no such base, the shooter zone is 1 in around the pointer.
 

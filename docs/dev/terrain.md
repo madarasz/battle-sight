@@ -6,12 +6,20 @@ Design rule: walls and openings are not detected. Each layout is a map file, wri
 
 ## Map files (terrain.py)
 
-- `data/terrain/<type>/maps/<layout>.toml` (committed; types: `tomb-world`, `gallowdark`), written by an agent from a layout card photo with the skill `record-map` (reading rules there).
+- `data/terrain/<type>/maps/<layout>.toml` (committed; types: `tomb-world`, `gallowdark`, `wtc-itd`), written by an agent from a layout card photo with the skill `record-map` (reading rules there).
 - `load_map` / `parse_map` check the file (`MapError`) and turn grid points `[col, row]` (0.5 steps) or `at_mm` into board mm.
 - Walls: each wall has its card `key` (letters and lengths in `[terrain] wall_keys`; 2-grid walls except `[terrain] no_middle_pillar` have a middle pillar) and `opening = true|false` (breach on `[terrain] breach_walls`, else hatchway); an opening sits at the centre between two pillars (`opening_at` picks the half of an A wall with a middle pillar).
 - Light terrain `[[light]]` (`C1`..`C5`, `at` / `at_mm`, `long = "x"|"y"`, sizes in `[terrain] light_mm`, card-symbol footprint) is drawn only: not in `walls.obstacles`, no effect on measurement or movement.
 - Light terrain of no known type (Gallowdark for now): `[[light]]` with `size_mm = [x, y]` and no `key` or `long`. `Light.key = ""`, `Light.box_mm` = (long, short, 0), long axis from the larger side; `Light.size(cfg)` gives the size for both kinds. Drawn as a box with no `light_key` label; no piece file can match it (the key is empty), so "Locate terrain" puts a found piece in `loose_light`.
 - Teleporters: `[terrain] teleporter_mm` of the type (both types: 60 mm).
+- WTC ITD (the Gallowdark kit; no C walls, no breach points, all openings are hatchways):
+  - Heavy standalone terrain `[[heavy]]` (`C1`, `at` / `at_mm`, `long`, sizes in `[terrain] heavy_mm`): `TerrainMap.heavy` (`Light` with `heavy = True`), shape `heavy` (card box, darker fill) and `heavy_key`. A piece file and a position search come later.
+  - Stubs `[[stub]]` (`key` of `[terrain] stub_mm`, `at` = a pillar, `dir` = right/left/up/down): a wall part from the pillar face, on the pillar centre line, `stub_mm = [length, thickness]`. Keys in `[terrain] heavy_stubs` (C4, C5) give shape `stub`, the others (C2, C3, `pipe` = the diagonal pipe) `light_stub`. All in the wall colour, except `pipe` (colour `pipe`, `overlay.PIPE_KEY`). A label as `wall_key`. Not along a wall of the same pillar, not two in the same direction.
+  - Light standalone terrain `L1`: a normal `[[light]]` key (`light_mm`), often centred on an objective.
+  - `split_slash` / `split_backslash`: pillars with the line between their two halves, as the card shows it ("/" or "\"); shape `pillar_split` (2 points). The middle pillar of an A wall has none.
+  - `[[top_pipe]]` (`from`, `to`: pillars on one grid line): the insignificant pipe on top of the walls, shape `top_pipe` (2 points), no effect on the game.
+  - `pillar_split`, `top_pipe` and `heavy_key` show only with "Terrain keys" (`LiveSession._draw_terrain`).
+  - Effect: `walls.obstacles(also=BLOCK_KINDS)` for a move (`heavy`, `stub`, `light_stub` block it), `also=HEAVY_KINDS` for a shot (`heavy`, `stub`: obscured and cover); a measurement goes through them (`_nav` is unchanged). `LiveSession._cover_outlines` = light terrain, then the `light_stub` shapes: cover only.
 - `shapes` gives footprints with the `[terrain]` sizes of `terrain.toml` of the type; `overlay.draw_terrain` draws them.
 - Command `map` checks and draws files.
 
@@ -29,7 +37,7 @@ Design rule: walls and openings are not detected. Each layout is a map file, wri
 ## Live actions for terrain
 
 - `list_maps` feeds `map.terrain_type`, `map.layout`. No keys, no options: `ui/parts.MapPicker` drop-down lists at the top of each layout panel, the choice is part of the saved game state (`--state`); a normal start has no layout.
-- `view.terrain` ("Layout"), `view.zones` ("Drop zones", off at start), `view.keys` ("Terrain keys", off at start: wall keys and `T` on pads, drawn last), `view.light` ("Light terrain", on at start).
+- `view.terrain` ("Layout"), `view.zones` ("Drop zones", off at start), `view.keys` ("Terrain keys", off at start: wall and stub keys, `T` on pads, heavy terrain keys, pillar splits, top pipes; drawn last), `view.light` ("Light terrain", on at start).
 - `view.minimap` ("Minimap" radio button with `view.live` / `view.snapshot`; off at start, needs a layout): `LiveSession._render_minimap` draws the layout, grid, a full disc per base, names in the disc (`draw_idents(inside=True)`), health bars and the selection on a dark board in place of the camera image, with the top-down scale; `state["minimap"]`, `state["mode"]` does not change.
 
 ## lightfit.py

@@ -5,7 +5,7 @@ Modules: `walls.py`, `moves.py`, `shoot.py` (pure geometry in board mm), their h
 ## walls.py
 
 - Tomb World rule: no measurement through walls, pillars, closed hatchways and breach points.
-- `obstacles(shapes)` gives axis-aligned rectangles (an open opening cuts a gap in its wall; terrain on an outer grid line goes to the board edge, so the printed margin is no way around an edge pillar).
+- `obstacles(shapes)` gives axis-aligned rectangles (an open opening cuts a gap in its wall; terrain on an outer grid line goes to the board edge, so the printed margin is no way around an edge pillar). `also` adds shape kinds as their bounding box: `BLOCK_KINDS` (WTC ITD heavy terrain and stubs) for a move (`LiveSession._field`), `HEAVY_KINDS` for a shot (`_heavy_rects`). A measurement (`_nav`) goes through them.
 - `Navigator.path` = shortest rim-to-rim path (visibility graph on the rectangle corners + Dijkstra, exact; a clear centre line gives `rim_gap`).
 - `Navigator.reach` = outline of the area within a path length (discs of the range that is left, seen from the base and from each reached corner, shadows cast on a 4 px per mm mask, contours back to mm). Also `distance_to`, `contains`.
 - The line has no width and other bases do not block it.

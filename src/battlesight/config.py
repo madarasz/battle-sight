@@ -103,6 +103,13 @@ class BoardConfig:
     # Light terrain on the layout cards: (key, long side, short side, corner cut), all mm.
     # The footprint of the card symbol; the real pieces have more detailed outlines.
     terrain_light_mm: tuple[tuple[str, float, float, float], ...] = ()
+    # Heavy standalone terrain on the layout cards (WTC ITD C1): as light_mm. It blocks
+    # movement and makes a target obscured; a measurement goes through it.
+    terrain_heavy_mm: tuple[tuple[str, float, float, float], ...] = ()
+    # Stubs: wall parts out of a pillar face: (key, length from the pillar face, thickness) in mm.
+    # They block movement; a measurement goes through them.
+    terrain_stub_mm: tuple[tuple[str, float, float], ...] = ()
+    terrain_heavy_stubs: tuple[str, ...] = ()  # stubs that are heavy (cover and obscured); the others are light (cover only)
 
     @classmethod
     def load(cls, path: str | Path = DEFAULT_CONFIG, terrain: str | None = None, terrain_root: str | Path = DEFAULT_TERRAIN_ROOT) -> BoardConfig:
@@ -168,10 +175,12 @@ class BoardConfig:
             **table("copies", copies),
             **table("models", models),
             **table("light", light),
-            **table("terrain", terrain, skip=("terrain_light_mm", "terrain_wall_keys")),
+            **table("terrain", terrain, skip=("terrain_light_mm", "terrain_wall_keys", "terrain_heavy_mm", "terrain_stub_mm")),
             type_id=type_id,
             terrain_wall_keys=_wall_keys(terrain.get("wall_keys"), d["terrain_wall_keys"]),
             terrain_light_mm=_light_sizes(terrain.get("light_mm"), d["terrain_light_mm"]),
+            terrain_heavy_mm=_light_sizes(terrain.get("heavy_mm"), d["terrain_heavy_mm"], "heavy_mm"),
+            terrain_stub_mm=_stub_lengths(terrain.get("stub_mm"), d["terrain_stub_mm"]),
         )
 
     def light_size(self, key: str) -> tuple[float, float, float] | None:
@@ -179,6 +188,20 @@ class BoardConfig:
         for k, long, short, cut in self.terrain_light_mm:
             if k == key:
                 return long, short, cut
+        return None
+
+    def heavy_size(self, key: str) -> tuple[float, float, float] | None:
+        """(long, short, corner cut) in mm of heavy standalone terrain `key`, or None."""
+        for k, long, short, cut in self.terrain_heavy_mm:
+            if k == key:
+                return long, short, cut
+        return None
+
+    def stub_size(self, key: str) -> tuple[float, float] | None:
+        """(length from the pillar face, thickness) in mm of stub `key`, or None."""
+        for k, length, thickness in self.terrain_stub_mm:
+            if k == key:
+                return length, thickness
         return None
 
     def corner_index(self, tag_id: int) -> int | None:
@@ -228,21 +251,33 @@ class BoardConfig:
         return out[0], out[1]
 
 
-def _light_sizes(raw, default):
-    """`[terrain] light_mm = { C1 = [long, short, corner cut], C2 = [long, short], ... }`."""
+def _light_sizes(raw, default, name: str = "light_mm"):
+    """`[terrain] light_mm = { C1 = [long, short, corner cut], C2 = [long, short], ... }` (also heavy_mm)."""
     if raw is None:
         return default
     if not isinstance(raw, dict):
-        raise ValueError("terrain.light_mm must be a table: { C1 = [long, short, corner], ... }")
+        raise ValueError(f"terrain.{name} must be a table: {{ C1 = [long, short, corner], ... }}")
     out = []
     for key, v in raw.items():
         if not isinstance(v, list) or len(v) not in (2, 3) or not all(isinstance(x, int | float) and x >= 0 for x in v):
-            raise ValueError(f"terrain.light_mm.{key} must be [long, short] or [long, short, corner cut] in mm")
+            raise ValueError(f"terrain.{name}.{key} must be [long, short] or [long, short, corner cut] in mm")
         long, short, cut = float(v[0]), float(v[1]), float(v[2]) if len(v) == 3 else 0.0
         if short <= 0 or long < short or 2 * cut >= short:
-            raise ValueError(f"terrain.light_mm.{key}: long >= short > 0 and corner cut < short / 2")
+            raise ValueError(f"terrain.{name}.{key}: long >= short > 0 and corner cut < short / 2")
         out.append((str(key), long, short, cut))
     return tuple(out)
+
+
+def _stub_lengths(raw, default):
+    """`[terrain] stub_mm = { C2 = [32.0, 10.0], ... }`: length from the pillar face, thickness."""
+    if raw is None:
+        return default
+    ok = isinstance(raw, dict) and all(
+        isinstance(v, list) and len(v) == 2 and all(isinstance(x, int | float) and not isinstance(x, bool) and x > 0 for x in v) for v in raw.values()
+    )
+    if not ok:
+        raise ValueError("terrain.stub_mm must map a key to [length, thickness] in mm: { C2 = [32.0, 10.0], ... }")
+    return tuple((str(k), float(v[0]), float(v[1])) for k, v in raw.items())
 
 
 def _read_toml(path: str | Path) -> dict:

@@ -1,0 +1,161 @@
+# WTC ITD layout 4. Recorded from a picture of the layout (skill record-map).
+# key = wall label (A = 2 grid, B = 1 grid). opening = true: a red bar is
+# next to the wall (always a hatchway). Every A wall has a pillar at its
+# middle; opening_at names the half next to the bar.
+# Points: at = [col, row] = grid intersection (0..7, 0..6, steps of 0.5).
+schema = 1
+name = "WTC ITD 4"
+terrain = "WTC ITD"
+source = "WTC ITD layout 4, picture"
+
+pillars = [[2, 0], [4, 0], [1, 1], [2, 1], [4, 1], [5, 1], [6, 1], [1, 2], [2, 2], [3, 2], [1, 3], [3, 3], [4, 3], [5, 3], [6, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [6, 5]]
+wall_ends = [[5, 2], [2, 5]]
+
+# The line between the two halves of a pillar, as the card shows it.
+split_slash = [[2, 0], [1, 1], [4, 1], [2, 2], [3, 2], [6, 3], [2, 4], [5, 4]]
+split_backslash = [[4, 0], [2, 1], [6, 1], [1, 3], [3, 3], [4, 3], [4, 4], [6, 5]]
+
+[[wall]]
+key = "B3"
+from = [2, 0]
+to = [2, 1]
+opening = true
+
+[[wall]]
+key = "B3"
+from = [4, 0]
+to = [4, 1]
+opening = true
+
+[[wall]]
+key = "A2"
+from = [4, 1]
+to = [6, 1]
+opening = false
+
+[[wall]] # ends at the wall end
+key = "B2"
+from = [5, 1]
+to = [5, 2]
+opening = true
+
+[[wall]]
+key = "A2"
+from = [1, 1]
+to = [1, 3]
+opening = false
+
+[[wall]]
+key = "B1"
+from = [2, 2]
+to = [3, 2]
+opening = false
+
+[[wall]]
+key = "B3"
+from = [3, 2]
+to = [3, 3]
+opening = true
+
+[[wall]]
+key = "A3"
+from = [4, 3]
+to = [6, 3]
+opening = true
+opening_at = [5.5, 3]   # the half next to the bar
+
+[[wall]]
+key = "A4"
+from = [6, 3]
+to = [6, 5]
+opening = true
+opening_at = [6, 3.5]   # the half next to the bar
+
+[[wall]] # the card shows no label: key chosen by the length
+key = "A1"
+from = [2, 4]
+to = [4, 4]
+opening = true
+opening_at = [3.5, 4]   # the half next to the bar
+
+[[wall]]
+key = "B3"
+from = [4, 4]
+to = [5, 4]
+opening = true
+
+[[wall]]
+key = "B1"
+from = [5, 4]
+to = [6, 4]
+opening = false
+
+[[wall]] # ends at the wall end
+key = "B2"
+from = [2, 4]
+to = [2, 5]
+opening = true
+
+# Stubs out of a pillar face (red C2..C5 label next to the pillar; pipe = red and white dashed line).
+
+[[stub]]
+key = "C3"
+at = [6, 1]
+dir = "down"
+
+[[stub]]
+key = "C4"
+at = [4, 3]
+dir = "up"
+
+[[stub]]
+key = "C3"
+at = [4, 4]
+dir = "up"
+
+[[stub]]
+key = "pipe"
+at = [4, 4]
+dir = "down"
+
+[[top_pipe]] # black and white dashed line
+from = [1, 2]
+to = [2, 2]
+
+[[heavy]] # bottom side on the board edge: y = 606 - 37; x on col 3
+key = "C1"
+at_mm = [303, 569]
+long = "y"
+
+[[heavy]] # bottom side on the board edge: y = 606 - 37; x on col 5
+key = "C1"
+at_mm = [497, 569]
+long = "y"
+
+# Objective centres (orange circle with a skull).
+
+[[objective]]
+at = [3, 1]
+
+[[objective]]
+at = [3.5, 3]
+
+[[objective]]
+at = [4, 5]
+
+# Light terrain on the objectives (two red boxes), centred on the marker.
+
+[[light]]
+key = "L1"
+at = [3, 1]
+long = "y"
+
+[[zone]]
+name = "grey"
+from = [0, 0]
+to = [1, 6]
+
+[[zone]]
+name = "orange"
+from = [6, 0]
+to = [7, 6]

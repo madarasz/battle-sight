@@ -1,6 +1,6 @@
 ---
 name: record-map
-description: Record a Kill Team terrain layout (Tomb World or Gallowdark) from a picture of its layout card (or of the set-up board) into a Battle Sight map file in data/terrain/<type>/maps/. Use when the user gives a layout card image and asks to record, save, add or create a map or layout.
+description: Record a Kill Team terrain layout (Tomb World, Gallowdark or WTC ITD) from a picture of its layout card (or of the set-up board) into a Battle Sight map file in data/terrain/<type>/maps/. Use when the user gives a layout card image and asks to record, save, add or create a map or layout.
 ---
 
 # Record a map from a picture
@@ -18,6 +18,7 @@ picture, ask the user.
 |---|---|---|---|
 | Tomb World | `tomb-world` | `layout-<card number>.toml` | `layout-6.toml` |
 | Gallowdark | `gallowdark` | `<source>-<number>.toml`, for example `squad-games-1.toml` | `squad-games-1.toml` |
+| WTC ITD | `wtc-itd` | `wtc-itd-<number>.toml` | `wtc-itd-1.toml` |
 
 ## Grid (all types)
 
@@ -112,6 +113,35 @@ grid section is 97 mm, so C2 is about 2/3 x 1/2 of a section.
   to whole mm. Snap the centre with "Placement of objects". The map draws a
   dark box with no label.
 - Ignore: hazard stripes (striped circles and bars) and other board art.
+
+## WTC ITD
+
+The Gallowdark kit with other card symbols. Format: `docs/cli.md`, "Terrain maps".
+
+- Walls: `A1`..`A4` (2 grid), `B1`..`B4` (1 grid). No C walls.
+- Pillars: black squares, plus the middle of every `A` wall.
+- Pillar split: a white diagonal line in a pillar. Put the pillar in
+  `split_slash` ("/", bottom left to top right) or `split_backslash` ("\").
+  The middle pillar of an A wall is solid: no split. Zoom in on each
+  pillar: the line is thin.
+- Wall end: a grey box with a black edge at the free end of a wall.
+- Opening marker: red bar with pointed ends. Always a hatchway (no breach
+  points).
+- Red `C1` box: `[[heavy]]` `key = "C1"`, centre of the box, `long` from
+  the box shape. Measure the centre as for light terrain.
+- Red `C2`..`C5` label next to a pillar: `[[stub]]` at that pillar, `dir`
+  toward the label (a stub goes along a grid line). A pillar can have more
+  than one stub.
+- Red and white dashed line from a pillar: `[[stub]]` `key = "pipe"`, `dir`
+  along the line.
+- Black and white dashed line between two pillars: `[[top_pipe]]`.
+- Two small red boxes: `[[light]]` `key = "L1"`, centred on the objective
+  under them (or on its own centre), `long` from the box shape.
+- Objective: orange circle with a skull.
+- Zones: dark orange = `"orange"`, dark grey = `"grey"`. Ignore the light
+  orange and light grey halves.
+- Ignore: grey squares at the board edge, the green and orange dashed
+  lines.
 
 ## Placement of objects
 

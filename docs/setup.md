@@ -243,7 +243,7 @@ The app has two types of settings file. Open a file in a text editor. All
 lengths are in millimetres.
 
 - `data/terrain/<terrain type>/terrain.toml`: the board and the terrain of
-  one terrain type (`tomb-world`, `gallowdark`).
+  one terrain type (`tomb-world`, `gallowdark`, `wtc-itd`).
 - `data/settings.toml`: the settings that are the same for all terrain
   types.
 
@@ -260,7 +260,7 @@ In `terrain.toml`:
   If width and height are the wrong way round, the app shows an error that
   tells you so. Change the two values.
 - `[grid]`: the map grid that the app draws.
-  - Tomb World and Gallowdark: `margin_mm = 12.0` and `sections = [7, 6]`
+  - Tomb World, Gallowdark and WTC ITD: `margin_mm = 12.0` and `sections = [7, 6]`
     (the printed sections on the board).
   - A 1 inch grid: `margin_mm = 0.0`, `pitch_mm = 25.4`, and remove the
     `sections` line.

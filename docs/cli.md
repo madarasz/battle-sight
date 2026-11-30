@@ -1239,7 +1239,33 @@ long = "y"                   # board axis of the long side: "x" (default) or "y"
 [[light]]                    # light terrain of no known type (Gallowdark): a bounding box
 size_mm = [62, 48]           # width along x, height along y; no key, no long
 at_mm = [350, 120]
+
+# WTC ITD only
+split_slash = [[4, 1]]       # pillars whose halves meet on a "/" line, as the card shows it
+split_backslash = [[2, 1]]   # pillars with a "\" line
+
+[[heavy]]                    # heavy standalone terrain, a key of [terrain] heavy_mm
+key = "C1"
+at = [3.5, 2]                # centre; or at_mm = [x, y]
+long = "x"
+
+[[stub]]                     # wall part out of a pillar face, a key of [terrain] stub_mm = [length, thickness]
+key = "C2"                   # C4, C5 heavy ([terrain] heavy_stubs); C2, C3, "pipe" light
+at = [2, 3]                  # the pillar
+dir = "right"                # "right" | "left" | "up" | "down"
+
+[[top_pipe]]                 # pipe on top of the walls between two pillars; no effect on the game
+from = [2, 1]
+to = [4, 1]
 ```
+
+WTC ITD items: heavy terrain blocks a move and makes a target obscured or in
+cover; a heavy stub the same; a light stub blocks a move and gives cover
+only. A measurement goes through all of them. Pillar splits and top pipes
+show only with "Terrain keys". `load_map` also raises `MapError` for an
+unknown heavy or stub key, a stub not at a pillar or along a wall of its
+pillar, two stubs in one direction, a split or top pipe end with no pillar,
+or a top pipe that is not horizontal or vertical.
 
 Light terrain (`C1`..`C5`) is the footprint of the card symbol (rectangle,
 C1 an octagon), not the real outline of the piece. Light terrain with

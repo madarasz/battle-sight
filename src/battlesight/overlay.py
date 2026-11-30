@@ -30,6 +30,7 @@ from .colors import (
     HEALTH_INJURED_COLOR,
     HEALTH_UNHARMED_COLOR,
     HEALTH_WOUNDED_COLOR,
+    HEAVY_TERRAIN_COLOR,
     INTERVENING_COLOR,
     LABEL_TEXT_COLOR,
     LIGHT_TERRAIN_COLOR,
@@ -43,6 +44,7 @@ from .colors import (
     NO_TEAM_COLOR,
     OBJECTIVE_COLOR,
     OUTLINE_COLOR,
+    PIPE_COLOR,
     PILLAR_COLOR,
     POINTER_COLOR,
     STATUS_ERROR_COLOR,
@@ -456,7 +458,10 @@ TERRAIN_FILL = {
     "wall_end": PILLAR_COLOR,
     "hatchway": HATCHWAY_COLOR,
     "breach": BREACH_COLOR,
+    "stub": WALL_COLOR,
+    "light_stub": WALL_COLOR,
 }
+PIPE_KEY = "pipe"  # the stub of the diagonal pipe: PIPE_COLOR
 OPENING_KINDS = ("hatchway", "breach")
 ZONE_FILL = {"orange": DROP_ZONE_ORANGE_COLOR, "blue": DROP_ZONE_BLUE_COLOR, "grey": DROP_ZONE_GREY_COLOR}
 ZONE_ALPHA = 0.3
@@ -494,8 +499,11 @@ def draw_terrain(frame: np.ndarray, shapes, to_px) -> None:
     as a light fill, walls, pillars and closed openings filled, an open
     opening as a gap in its wall with a jamb at each end, objectives and
     teleporter pads as rings, a dashed circle 1 in around each objective,
-    light terrain as a half see-through dark fill, wall keys above horizontal
-    walls and right of vertical walls, `T` and `C1`.. keys at the centre."""
+    light terrain as a half see-through dark fill, heavy standalone terrain
+    as a darker fill with a wall-colour edge, stubs filled as walls (the
+    diagonal pipe in its own colour), pillar splits as a line, top pipes as dashes,
+    wall keys above horizontal walls and right of vertical walls, `T` and
+    `C1`.. keys at the centre."""
     s = _scale(frame)
     thick = max(1, round(2 * s))
 
@@ -510,6 +518,15 @@ def draw_terrain(frame: np.ndarray, shapes, to_px) -> None:
         cv2.addWeighted(layer, ZONE_ALPHA, frame, 1 - ZONE_ALPHA, 0, dst=frame)
         for sh in zones:
             cv2.polylines(frame, [px(_dense(sh.points))], True, ZONE_FILL.get(sh.name, ZONE_FILL["grey"]), thick, cv2.LINE_AA)
+    heavy = [sh for sh in shapes if sh.kind == "heavy"]
+    if heavy:  # card symbol of heavy standalone terrain: a darker fill, the wall colour edge
+        layer = frame.copy()
+        for sh in heavy:
+            cv2.fillPoly(layer, [px(_dense(sh.points))], HEAVY_TERRAIN_COLOR, cv2.LINE_AA)
+        cv2.addWeighted(layer, LIGHT_ALPHA, frame, 1 - LIGHT_ALPHA, 0, dst=frame)
+        for sh in heavy:
+            cv2.polylines(frame, [px(_dense(sh.points))], True, OUTLINE_COLOR, thick + 2, cv2.LINE_AA)
+            cv2.polylines(frame, [px(_dense(sh.points))], True, WALL_COLOR, thick, cv2.LINE_AA)
     light = [sh for sh in shapes if sh.kind == "light"]
     if light:
         layer = frame.copy()
@@ -528,7 +545,7 @@ def draw_terrain(frame: np.ndarray, shapes, to_px) -> None:
             _draw_open(frame, floor, sh, px, thick)
         elif sh.kind in TERRAIN_FILL:
             pts = px(_dense(sh.points, 5.0))
-            cv2.fillPoly(frame, [pts], TERRAIN_FILL[sh.kind], cv2.LINE_AA)
+            cv2.fillPoly(frame, [pts], PIPE_COLOR if sh.name == PIPE_KEY else TERRAIN_FILL[sh.kind], cv2.LINE_AA)
             cv2.polylines(frame, [pts], True, OUTLINE_COLOR, 1, cv2.LINE_AA)
         elif sh.kind == "objective":
             cv2.polylines(frame, [px(sh.points)], True, OUTLINE_COLOR, thick + 2, cv2.LINE_AA)
@@ -538,10 +555,18 @@ def draw_terrain(frame: np.ndarray, shapes, to_px) -> None:
         elif sh.kind == "teleporter":
             cv2.polylines(frame, [px(sh.points)], True, OUTLINE_COLOR, thick + 2, cv2.LINE_AA)
             cv2.polylines(frame, [px(sh.points)], True, TELEPORTER_COLOR, thick, cv2.LINE_AA)
-        elif sh.kind in ("wall_key", "teleporter_key", "light_key"):
+        elif sh.kind == "pillar_split":  # the line between the two halves of a pillar
+            cv2.polylines(frame, [px(sh.points)], False, OUTLINE_COLOR, thick, cv2.LINE_AA)
+        elif sh.kind == "top_pipe":  # dashes of the outline and the wall colour, as on the card
+            a, b = np.asarray(sh.points[0], float), np.asarray(sh.points[1], float)
+            n = max(2, int(np.linalg.norm(b - a) / 8.0))
+            for k in range(n):
+                seg = px(np.array([a + (b - a) * k / n, a + (b - a) * (k + 1) / n]))
+                cv2.polylines(frame, [seg], False, OUTLINE_COLOR if k % 2 == 0 else WALL_COLOR, thick + 2, cv2.LINE_AA)
+        elif sh.kind in ("wall_key", "teleporter_key", "light_key", "heavy_key"):
             a = to_px(sh.points)[0]
             (tw, th), _ = cv2.getTextSize(sh.name, cv2.FONT_HERSHEY_SIMPLEX, 0.8 * s, thick)
-            if sh.kind in ("teleporter_key", "light_key"):
+            if sh.kind in ("teleporter_key", "light_key", "heavy_key"):
                 org = (int(a[0] - tw / 2), int(a[1] + th / 2))  # centred on the pad or the light terrain
             else:
                 org = (int(a[0]), int(a[1] + th / 2)) if sh.vertical else (int(a[0] - tw / 2), int(a[1]))

@@ -20,6 +20,8 @@ Battle Sight is under development. This list shows what is finished and what com
 16. ✅ KillOp calculation, dead operatives
 17. ✅ Save and restore the game state: auto-save, Save state button, `--state`
 18. ✅ Simplify operative detection based on previous states (some operatives do not move compared to previous identification run)
+19. 🚧 shot blocking by walls
+20. 🚧 climbing over some terrain
 
 Optional:
 - 🚧 Progression reports: compare game states, show with arrows which operatives moved from where to where
@@ -29,7 +31,7 @@ Optional:
 
 ⏳ Add support for more terrain types:
 - ✅ Gallowdark
-- Gallowdark narrative elements
-- Volkus
+- ✅ Gallowdark with narrative elements ⏳ light elements
+- 🚧 Volkus
 
 ✅ done · ⏳ next · 🚧 not started
