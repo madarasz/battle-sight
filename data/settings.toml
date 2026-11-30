@@ -49,6 +49,15 @@ relaxed_min_contrast = 6.0
 relaxed_rim_ratio = 0.9
 relaxed_max_found = 5    # show at most this many circles, best first
 
+[tokens]
+# Round tokens. "Locate token" searches one near the click. The face can be
+# lighter or darker than the board; rim_ratio of the [bases] relaxed search.
+diameter_mm = 20.0
+search_mm = 15.0         # the token centre must lie this near to the click
+min_coverage = 0.5       # part of the token edge (0..1) that must be visible
+min_contrast = 12.0      # brightness step (Lab L, 0..255) from the token edge to the board
+min_arc = 0.3            # longest unbroken part of the token edge (0..1); the board print gives short pieces only
+
 [ident]
 # Operative identity: a crop around each base goes through DINOv2 and is
 # compared with the gallery photos (data/teams/<team>/<operative>/).

@@ -846,7 +846,7 @@ def test_inspector_buttons_run_actions(inspector):
 def test_inspector_shows_ring_buttons_and_the_distance(idle_inspector, recorded):
     layout = idle_inspector.current_layout
     idle_inspector._on_frame(recorded[2]["base selected"], 0)
-    assert layout.distance.text() == "Right click a second base to measure to."
+    assert layout.distance.text() == "Right click a base or a token to measure to."
     idle_inspector._on_frame(recorded[2]["target"], 0)
     text = layout.distance.text()
     assert text.startswith("Rim to rim: ") and text.endswith('"') and "mm" not in text
@@ -1589,3 +1589,31 @@ def test_progress_of_a_long_action_reaches_the_status_bar(rosters):
     wait_until(lambda: seen and seen[-1][1] == seen[-1][2])
     assert {text for text, _, _ in seen} == {"Identifying operatives"}
     wait_until(lambda: not rosters.state["busy"] and rosters.progress.isHidden())
+
+
+TOKEN = {"index": 0, "center_mm": [200.0, 300.0], "diameter_mm": 20.0, "position_px": [10.0, 20.0]}
+
+
+def test_inspectors_show_a_token_with_rings_and_distance(idle_rosters, idle_inspector, recorded):
+    snap = recorded[2]["snapshot"]
+    image = np.zeros((72, 72, 3), np.uint8)  # the token cut from the board (`LiveFrame.crop`)
+    aim = np.full((80, 80, 3), 128, np.uint8)
+    for window, title in ((idle_rosters, lambda layout: layout.title), (idle_inspector, lambda layout: layout.token_title)):
+        layout = window.current_layout
+        # "Locate token" waits for a click: the board under the pointer, like "Locate operative".
+        window._on_frame(replace(snap, state=dict(snap.state, locating_token=True), crop=aim), 0)
+        assert layout.stack.currentWidget() is layout.pages["adding"] and layout.aim_crop._array is aim
+        assert "token" in layout.aim_hint.text()
+        state = dict(snap.state, selected=None, tokens=[TOKEN], selected_token=TOKEN, ring_in=3, distance={"mm": 50.8, "in": 2.0, "around": False})
+        window._on_frame(replace(snap, state=state, crop=image), 0)
+        assert layout.stack.currentWidget() is layout.pages["token"] and title(layout).text() == "Token (20mm)"
+        assert layout.token_crop._array is image and layout.token_distance.text() == 'Rim to rim: 2.00"'
+        if window is idle_rosters:
+            assert layout.token_ring.isEnabled() and layout.token_ring.slider.value() == 3
+            assert layout.remove_token.isVisible() and layout.remove_token.isEnabled() and layout.close.isVisible()
+            assert layout.locate_token.text() == "Locate token"
+        window._on_frame(replace(snap, state=dict(state, distance=None)), 0)
+        assert "Right click" in layout.token_distance.text()
+        window._on_frame(snap, 0)
+        if window is idle_rosters:
+            assert not layout.remove_token.isVisible()

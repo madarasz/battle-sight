@@ -312,6 +312,30 @@ this one base (a name that another base holds is left out), selected, and
 `state["new_base"]` is its index, so a layout can open the name list. Choosing
 a name is the usual `base.choose`; `new_base` clears on any other selection.
 
+Tokens: `token.locate` ("Locate token", no key; `Esc` stops it, the action is
+off while `locating_token` or `busy`) sets `locating_token`. It needs no
+snapshot, no model and no reference. It keeps the top-down image of its start
+(`_top_down_image`: the snapshot bases image while the snapshot is on the
+screen, else the newest frame warped). While it waits, the shell sends
+`board.hover` and `LiveFrame.crop` is that image around the pointer
+(`_aim_crop`). The next `board.click` calls `pipeline.find_token_near` (the
+empty-board reference helps, see "Base detection"). No result: an error
+notice, and `locating_token` stays on. A result goes to the end of
+`LiveSession.tokens` (centres in mm, saved) and is selected
+(`selected_token`). Tokens stay until `token.remove` ("Remove token"): a new
+snapshot or a layout change keeps them. A left click on a token selects it. A
+selected token: `LiveFrame.crop` is the board around it (`_board_crop`), the
+ring actions work as on a base (`_source` is the selected base or token), the
+bases and tokens in the ring distance get the yellow rim (`in_ring`,
+`in_ring_tokens`). With a selected base or token, a right click on a base sets
+`target`, on a token `target_token` (one of the two; the distance from rim to
+rim). A right click on a token with nothing selected selects it. The movement
+measurement and "Shoot at" are for bases only (`_moving`). Every token has an
+outline in `colors.TOKEN_COLOR` (`token` in `data/color-settings.toml`) at the
+width of a base outline; the selected token has the `selected` colour. State:
+`tokens` (`[{index, center_mm, diameter_mm, position_px}]`), `selected_token`
+(one of them or `null`), `target_token`, `in_ring_tokens`, `locating_token`.
+
 A moved operative: while the new base has no name, its most probable operative
 (`LiveSession._proposed`: the best candidate, also one that another base holds;
 of several copies, a copy with no base, else the nearest) has
@@ -1150,6 +1174,27 @@ measures them.
 | `relaxed_min_contrast` | `6.0` | `enroll` second search: `min_contrast`. |
 | `relaxed_rim_ratio` | `0.9` | `enroll` second search: `rim_ratio`. |
 | `relaxed_max_found` | `5` | `enroll` second search: most circles shown, best coverage first. |
+
+`[tokens]` in `data/settings.toml` ("Locate token", `pipeline.find_token_near`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `diameter_mm` | `20.0` | Diameter of every token. |
+| `search_mm` | `15.0` | The token centre must lie this near to the click. |
+| `min_coverage` | `0.5` | Smallest visible part of the token edge. |
+| `min_contrast` | `12.0` | Smallest Lab L step (0..255) from the token edge to the board. |
+| `min_arc` | `0.3` | Longest unbroken part of the token edge (`CircleParams.min_arc`). The board print gives edge support in short pieces only. |
+
+The token search uses `circles.CircleParams.any_polarity`: one fixed-radius
+fit for a dark edge inside (like a base rim) and one for a light face inside,
+the better one counts. Only the edge sample 0.5 mm inside counts, and the edge
+search band is `pipeline.TOKEN_BAND_MM` (1.5 mm), so a light face inside a
+thin dark ring does not pull the fit inward. `rim_ratio` is
+`bases.relaxed_rim_ratio`. With an empty-board reference, the search first
+needs `bases.min_foreground` of the disc changed; with no result, it searches
+again without the reference. A circle that overlaps a known base or token by
+more than `pipeline.TOKEN_OVERLAP_MM` does not count. Of the rest, the best
+edge coverage wins.
 
 ## Map grid
 

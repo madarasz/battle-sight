@@ -55,6 +55,7 @@ SAVED: dict[str, str] = {
     "opened": "opened",
     "light_poses": "light_poses",
     "loose_light": "loose_light",
+    "tokens": "tokens",
     "wounds": "wounds",
     "scores": "scores",
     "turn": "turn",
@@ -67,9 +68,11 @@ SAVED: dict[str, str] = {
     "selected": "selection.selected",
     "selected_operative": "selection.selected_operative",
     "target": "selection.target",
+    "target_token": "selection.target_token",
     "ring_in": "selection.ring_in",
     "selected_opening": "selection.selected_opening",
     "selected_light": "selection.selected_light",
+    "selected_token": "selection.selected_token",
     "new_base": "selection.new_base",
     "shooting": "selection.shooting",
 }
@@ -124,7 +127,8 @@ NOT_SAVED: dict[str, str] = {
     "locating_light": "pending click",
     "_light_version": "cache key",
     "_locate_image": "pending click",
-    "_light_crop_cache": "cache",
+    "_crop_cache": "cache",
+    "locating_token": "pending click",
     "maps": "folder listing",
     "terrain_shapes": "built from the layout, `light_poses` and `loose_light`",
     "openings": "built from the layout",
@@ -207,13 +211,14 @@ def capture(s) -> dict[str, Any]:
         "opened": sorted(s.opened),
         "light_poses": [[k, _point(c), float(a)] for k, (c, a) in sorted(s.light_poses.items())],
         "loose_light": [[key, _point(c), float(a)] for key, c, a in s.loose_light],
+        "tokens": [_point(c) for c in s.tokens],
         "wounds": dict(sorted(s.wounds.items())),
         "scores": [x.to_state() for x in s.scores],
         "turn": s.turn,
         "crit_op": s.crit_op,
         "view": {**{name: bool(getattr(s, name)) for name in VIEW_FLAGS}, "minimap": bool(s.minimap), "frozen": bool(s.frozen), "win_top_down": bool(s.win.top_down)},
         "snapshot": snapshot,
-        "selection": {name: getattr(s, name) for name in ("selected", "selected_operative", "target", "ring_in", "selected_opening", "selected_light", "new_base")} | {"shooting": bool(s.shooting)},
+        "selection": {name: getattr(s, name) for name in ("selected", "selected_operative", "target", "target_token", "ring_in", "selected_opening", "selected_light", "selected_token", "new_base")} | {"shooting": bool(s.shooting)},
     }
 
 
@@ -318,6 +323,7 @@ def _apply(s, data: dict[str, Any], folder: Path) -> None:
     s.loose_light = [(key, (c[0], c[1]), float(a)) for key, c, a in data["loose_light"] if key in s.pieces]
     if s.terrain_map is not None or s.loose_light:
         s._build_shapes()
+    s.tokens = [(float(c[0]), float(c[1])) for c in data.get("tokens", [])]  # older saves have no tokens
     # Game values.
     s.positions = {k: np.array(v, float) for k, v in data["positions"].items()}
     s.models = {str(k): str(v) for k, v in data.get("models", {}).items()}  # older saves have no models
@@ -344,6 +350,10 @@ def _apply(s, data: dict[str, Any], folder: Path) -> None:
     s.ring_in = sel["ring_in"]
     s.selected_opening = sel["selected_opening"] if sel["selected_opening"] is not None and sel["selected_opening"] < len(s.openings) else None
     s.selected_light = sel["selected_light"] if sel["selected_light"] is not None and sel["selected_light"] < len(s._light_state()) else None
+    token = sel.get("selected_token")
+    s.selected_token = token if token is not None and token < len(s.tokens) else None
+    target_token = sel.get("target_token")
+    s.target_token = target_token if target_token is not None and target_token < len(s.tokens) and (s.selected is not None or s.selected_token is not None) else None
     s.new_base = sel["new_base"] if sel["new_base"] is not None and sel["new_base"] < found else None
     view = data["view"]
     for name in VIEW_FLAGS:

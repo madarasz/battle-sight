@@ -317,14 +317,15 @@ def draw_outline_mm(frame: np.ndarray, points_mm, to_px, color: tuple[int, int, 
     cv2.polylines(frame, [pts], True, color, thick, cv2.LINE_AA)
 
 
-def draw_circle_mm(frame: np.ndarray, center_mm, radius_mm: float, to_px, color: tuple[int, int, int]) -> None:
-    """Heavy circle in board mm, sampled about every 5 mm, so that it bends
-    with lens distortion when drawn in the camera frame."""
+def draw_circle_mm(frame: np.ndarray, center_mm, radius_mm: float, to_px, color: tuple[int, int, int], heavy: bool = True) -> None:
+    """Circle in board mm, sampled about every 5 mm, so that it bends
+    with lens distortion when drawn in the camera frame. `heavy`: the line of
+    a selection or a measurement; else the line of a base outline (`draw_idents`)."""
     n = max(64, int(np.ceil(2 * np.pi * radius_mm / 5.0)))
     a = np.linspace(0, 2 * np.pi, n, endpoint=False)
     ring = np.asarray(center_mm, float) + radius_mm * np.c_[np.cos(a), np.sin(a)]
     pts = np.rint(to_px(ring)).astype(np.int32).reshape(-1, 1, 2)
-    cv2.polylines(frame, [pts], True, color, max(1, round(4 * _scale(frame))), cv2.LINE_AA)
+    cv2.polylines(frame, [pts], True, color, max(1, round((4 if heavy else 2) * _scale(frame))), cv2.LINE_AA)
 
 
 def draw_rim_line(frame: np.ndarray, start_mm, end_mm, text: str, to_px, color: tuple[int, int, int] = MEASURE_COLOR) -> None:

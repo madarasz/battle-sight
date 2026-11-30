@@ -62,8 +62,8 @@ def status_text(state: dict[str, Any]) -> tuple[str, str]:
 def help_text() -> str:
     rows = [f"{a.key}\t{a.label}" for a in ACTIONS if a.key]
     rows.append("click\ta base: select it")
-    rows.append("right click\ta second base: measure the distance")
-    rows.append("click\ta hatchway or a breach point: select it")
+    rows.append("right click\ta second base or a token: measure the distance")
+    rows.append("click\ta hatchway, a breach point or a token: select it")
     rows.append("right click\ta base after space: choose its name")
     rows.append("mouse wheel\tzoom the video at the pointer (+ and - at the top right too)")
     rows.append("middle button drag\tmove the zoomed video (trackpad: pinch, two-finger scroll)")
@@ -324,14 +324,14 @@ class MainWindow(QMainWindow):
             self._pending_click = number, global_pos
 
     def _on_hover(self, at) -> None:
-        """The pointer moved. The movement measurement, "Locate operative"
-        and "Locate terrain" (the board under the pointer) and "Shoot at" use it. One position is with the worker
+        """The pointer moved. The movement measurement, "Locate operative",
+        "Locate terrain" and "Locate token" (the board under the pointer) and "Shoot at" use it. One position is with the worker
         at a time; the newest waits."""
         state = self.state
         if state is None:
             return
         moving = state.get("movement") and state["ring_in"] is not None and state["selected"] is not None
-        if not moving and not state.get("adding") and not state.get("shooting") and not state.get("locating_light"):
+        if not moving and not state.get("adding") and not state.get("shooting") and not state.get("locating_light") and not state.get("locating_token"):
             return
         self._hover_next = (at,)
         self._send_hover()

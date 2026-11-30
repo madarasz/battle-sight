@@ -45,6 +45,7 @@ team_1 = "#e63c3c"           # team on the left side
 team_2 = "#2878e6"           # team on the right side
 no_team = "#aaaaaa"          # base without a name, when teams have colours
 selected = "#ffffff"         # selected base, selected hatchway or breach point
+token = "#ffc828"            # edge of a token found by "Locate token" (the hatchway colour)
 
 [health]
 health_empty = "#3c3c3c"     # lost wounds part of a health bar

@@ -109,6 +109,12 @@ mouse pointer in the area to see the best move. Left click in the area to lock
 the move. During this measurement, there is no distance to a second base. "Avoid control range" keeps
 the move out of enemy control range.
 
+To measure from a token, click "Locate token". Then click the middle of the
+token. The app finds the token and selects it. Set the distance and right
+click a base or a token, as for an operative. With an operative selected,
+right click a token to measure to it. Tokens stay on the board until you click
+"Remove token". An empty-board reference helps to find tokens.
+
 "Shoot at" (with the target selected): put the mouse pointer on the shooter.
 The terrain in the way shows red. Push Esc to stop.
 
@@ -151,8 +157,9 @@ add `--team kommandos veterans`.
 - Name colour: green = sure, yellow = not sure, check it, red `?` = unknown.
 - Health bar: green = unharmed, orange = wounded, red = injured.
 - Skull on a base or in a team list: dead operative.
-- Mint green: range ring and distance. A orange rim: a base in the range of the ring.
+- Mint green: range ring and distance. An orange rim: a base or a token in the range of the ring.
 - Yellow lines around a hatchway: 1 in and 2 in from it.
+- Yellow circle on the board: a token that the app found.
 - Yellow crossed swords: melee. Yellow arrow heads: objective control.
 
 | Status line | Meaning | What to do |

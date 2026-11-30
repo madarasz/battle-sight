@@ -21,7 +21,7 @@ Work goes in priority order. Each priority has a measurable done test in the pla
 | 4 | Operative ID | in code; done test waits for a real gallery and a labelled game photo | `docs/dev/bases-and-ident.md` |
 | 5 | Rings and distances | in code; done test waits for a tape measure check on the real board | `docs/dev/live-session.md` |
 | 6 | Terrain layouts (map files, skill `record-map`, overlay) | done | `docs/dev/terrain.md` |
-| 7 | Tokens | next | `docs/specs/plan.md` section 7 (data folders) |
+| 7 | Tokens | in code ("Locate token": click search, rings and distances from a token); done test waits for a tape measure check | `docs/dev/live-session.md` |
 
 ## Where to find what
 

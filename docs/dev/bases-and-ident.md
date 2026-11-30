@@ -10,6 +10,7 @@ Design rule: base detection (geometry: background subtraction plus known-radius 
 - Steps: edge votes along the gradient for proposals, 120 rays with a dark-rim test, robust free fit, nearest size class, fixed-radius refit, `coverage` = visible rim part.
 - Bottom edge lies on the play surface: no parallax correction.
 - Reference mode: `foreground_mask` diffs against an empty-board reference. `Pipeline(reference=frame)` / `set_reference` warps the reference from its own tags into `cache["bases_reference"]`; the `bases` stage then runs in `reference` mode, else `single_frame` (finds some dark-ringed tokens and barricades).
+- Tokens ("Locate token"): `pipeline.find_token_near` uses the same circle fit with `CircleParams.any_polarity` (a light or a dark face, one fit per side), one diameter (`[tokens]`), near a click only. Details: `docs/cli.md`, "Base detection".
 - The stage puts `bases` (list of `Circle`) and `bases_image` in `scratch`.
 - Known sizes (roster): `Pipeline(roster=...)` / `set_roster`, else `Gallery.base_sizes()` (`team.toml`), else all `diameters_mm`; `LiveSession` sets it from `ident.roster_sizes` at the start.
   - With known sizes `detect_bases` searches only these and keeps the radius in the fit (`_verify_fixed`; a free fit goes to the model when part of the rim is hidden), and with a reference too the limit is `reference_min_coverage` (0.4).

@@ -505,6 +505,8 @@ def detect_bases(
 
 
 ADD_RADIUS_MM = 20.0  # "Locate operative": a base centre must lie this near to the click
+TOKEN_BAND_MM = 1.5  # "Locate token": edge search band around the token radius; narrow, so a light face in a thin dark ring does not count as the edge
+TOKEN_OVERLAP_MM = 1.0  # "Locate token": a circle that overlaps a known base or token more than this is not a new token
 
 
 def find_base_near(
@@ -521,12 +523,72 @@ def find_base_near(
     inside one of `others` ((centre mm, diameter mm), the bases known already)
     is the same base and does not count. None when nothing fits."""
     at = np.asarray(at_mm, float)
-    cx, cy = np.rint(rect.mm_to_rect(bases_config(cfg), at[None])[0]).astype(int)
+    found, _ = detect_bases(img, cfg, None, BasesSearch(diameters_mm=tuple(sizes) if sizes else None, relaxed=True), _click_area(img, cfg, at, radius_mm))
+    fits = [c for c in found if _dist(c.center_mm, at) <= radius_mm and not any(_dist(c.center_mm, o) < 0.5 * d for o, d in others)]
+    return min(fits, key=lambda c: _dist(c.center_mm, at)) if fits else None
+
+
+def _dist(a: Sequence[float], b: Sequence[float]) -> float:
+    return float(np.hypot(*(np.asarray(a, float) - np.asarray(b, float))))
+
+
+def _click_area(img: np.ndarray, cfg: BoardConfig, at_mm: np.ndarray, radius_mm: float) -> np.ndarray:
+    """Bool mask of the bases image `img`: the disc of `radius_mm` around the click `at_mm`."""
+    cx, cy = np.rint(rect.mm_to_rect(bases_config(cfg), np.asarray(at_mm, float)[None])[0]).astype(int)
     mask = np.zeros(img.shape[:2], np.uint8)
     cv2.circle(mask, (int(cx), int(cy)), int(round(radius_mm * cfg.bases_px_per_mm)), 1, -1)
-    found, _ = detect_bases(img, cfg, None, BasesSearch(diameters_mm=tuple(sizes) if sizes else None, relaxed=True), mask > 0)
-    fits = [c for c in found if float(np.hypot(*(c.center_mm - at))) <= radius_mm and not any(float(np.hypot(*(c.center_mm - np.asarray(o, float)))) < 0.5 * d for o, d in others)]
-    return min(fits, key=lambda c: float(np.hypot(*(c.center_mm - at)))) if fits else None
+    return mask > 0
+
+
+def find_token_near(
+    img: np.ndarray,
+    cfg: BoardConfig,
+    at_mm: Sequence[float],
+    reference: np.ndarray | None = None,
+    others: Sequence[tuple[Sequence[float], float]] = (),
+) -> circles.Circle | None:
+    """The token that a user clicked in the bases image `img` ("Locate
+    token"): a circle of `tokens_diameter_mm` with its centre within
+    `tokens_search_mm` of `at_mm`. The face of a token can be lighter or
+    darker than the board (`CircleParams.any_polarity`), with
+    `tokens_min_coverage`, `tokens_min_contrast`, `tokens_min_arc` and the
+    relaxed `rim_ratio` of the bases search. `reference` (the bases image of the empty
+    board, optional): first a search in the changed area only, then, with no
+    result, the search without it (an old reference can hide the token). A
+    circle that overlaps one of `others` ((centre mm, diameter mm), the known
+    bases and tokens) is not a new token. Of the rest, the circle with the
+    best rim coverage. None when nothing fits."""
+    at, d = np.asarray(at_mm, float), cfg.tokens_diameter_mm
+    if reference is not None and reference.shape != img.shape:
+        reference = None
+    # Only the image around the click: one search takes milliseconds, not a second.
+    ppm, half = cfg.bases_px_per_mm, cfg.tokens_search_mm + d
+    cx, cy = rect.mm_to_rect(bases_config(cfg), at[None])[0]
+    x0, y0 = max(0, int(cx - half * ppm)), max(0, int(cy - half * ppm))
+    x1, y1 = min(img.shape[1], int(cx + half * ppm) + 1), min(img.shape[0], int(cy + half * ppm) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    area = (_board_region(cfg, img.shape) & _click_area(img, cfg, at, cfg.tokens_search_mm))[y0:y1, x0:x1]
+    shift = np.array([x0, y0], float) / ppm  # the window corner in mm from the image corner
+    img = img[y0:y1, x0:x1]
+    params = dataclasses.replace(
+        circles.CircleParams.from_config(cfg, BASES_MARGIN_MM),
+        diameters_mm=(d,),
+        fixed_radius=True,
+        any_polarity=True,
+        search_mm=TOKEN_BAND_MM,
+        min_coverage=cfg.tokens_min_coverage,
+        min_contrast=cfg.tokens_min_contrast,
+        min_arc=cfg.tokens_min_arc,
+        rim_ratio=cfg.bases_relaxed_rim_ratio,
+    )
+    changed = [] if reference is None else [circles.foreground_mask(img, reference[y0:y1, x0:x1], cfg.bases_diff_threshold)]
+    for fg in (*changed, None):
+        fits = [dataclasses.replace(c, center_mm=c.center_mm + shift) for c in circles.find_circles(img, params, area, fg)]
+        fits = [c for c in fits if _dist(c.center_mm, at) <= cfg.tokens_search_mm and not any(_dist(c.center_mm, o) < 0.5 * (d + od) - TOKEN_OVERLAP_MM for o, od in others)]
+        if fits:
+            return max(fits, key=lambda c: (c.coverage, -c.rms_mm))
+    return None
 
 
 def changed_fraction(fg: np.ndarray | None, cfg: BoardConfig) -> float | None:

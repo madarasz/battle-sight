@@ -41,9 +41,10 @@ from . import walls
 from .calib import DriftMonitor, DriftReport, DriftStatus, TagDetector, board_corners_px, lens_for_frame
 from .camera import CameraSettings
 from .config import DEFAULT_TERRAIN_ROOT, BoardConfig, terrain_types
-from .colors import MEASURE_COLOR, MINIMAP_BACK_COLOR, MINIMAP_BOARD_COLOR, MOVE_MELEE_COLOR, NAME_SURE_COLOR, NO_TEAM_COLOR, POINTER_CROSS_COLOR, POINTER_CROSS_EDGE_COLOR, RANGE_ZONE_COLOR, SELECTED_COLOR, STATUS_ERROR_COLOR, STATUS_HINT_COLOR, STATUS_OK_COLOR, TEAM_COLORS
+from .circles import Circle
+from .colors import MEASURE_COLOR, MINIMAP_BACK_COLOR, MINIMAP_BOARD_COLOR, MOVE_MELEE_COLOR, NAME_SURE_COLOR, NO_TEAM_COLOR, POINTER_CROSS_COLOR, POINTER_CROSS_EDGE_COLOR, RANGE_ZONE_COLOR, SELECTED_COLOR, STATUS_ERROR_COLOR, STATUS_HINT_COLOR, STATUS_OK_COLOR, TEAM_COLORS, TOKEN_COLOR
 from .overlay import draw_base_discs, draw_bases, draw_board_corners, draw_circle_mm, draw_dashed_circle_mm, draw_dead_marks, draw_dashed_outline_mm, draw_grid, draw_health_bars, draw_idents, draw_melee_sign, draw_objective_arrows, draw_move_mm, draw_move_trail_mm, draw_outline_mm, draw_path_mm, draw_range_mm, draw_rim_line, draw_tags, draw_targeting_mm, draw_terrain, fit_to_width, frame_scale, style_scale
-from .pipeline import BASES_MARGIN_MM, Pipeline, base_crops, bases_config, bases_image, find_base_near
+from .pipeline import BASES_MARGIN_MM, Pipeline, base_crops, bases_config, bases_image, find_base_near, find_token_near
 from .rectify import fit_view, mm_to_rect, rect_transform, warp_board
 
 MAX_RING_IN = 12  # longest ring and measured distance, in inches
@@ -306,7 +307,12 @@ def _has_selection(state: dict) -> bool:
 
 
 def _has_any_selection(state: dict) -> bool:
-    return state["selected"] is not None or state["selected_opening"] is not None or state["selected_operative"] is not None or state["selected_light"] is not None
+    return state["selected"] is not None or state["selected_opening"] is not None or state["selected_operative"] is not None or state["selected_light"] is not None or state["selected_token"] is not None
+
+
+def _can_ring(state: dict) -> bool:
+    """A ring needs a selected base or a selected token."""
+    return state["selected"] is not None or state["selected_token"] is not None
 
 
 def _light_located(state: dict) -> bool:
@@ -344,6 +350,11 @@ def _can_locate_light(state: dict) -> bool:
     return not state["busy"] and not state["locating_light"] and bool(state["light_files"])
 
 
+def _can_locate_token(state: dict) -> bool:
+    """Also in the live video and without a reference."""
+    return not state["busy"] and not state["locating_token"]
+
+
 def _has_wounds(state: dict) -> bool:
     """The selected base has a name with maximum wounds."""
     w = state["selected_wounds"]
@@ -377,6 +388,7 @@ TASK_TEXT = {
     "base.add": "Locating operative",
     "light.locate": "Identifying terrain",
     "light.locate_at": "Locating terrain",
+    "token.locate": "Locating token",
 }
 PRELOAD_TEXT = "Loading models"
 
@@ -416,7 +428,9 @@ ACTIONS: tuple[Action, ...] = (
     Action("base.deselect", "Clear selection", enabled=_has_any_selection),
     Action("base.remove", "Remove ID", enabled=_has_selection),
     Action("base.add", "Locate operative", enabled=_can_add),
-    *(Action(f"ring.{n}", f"Ring {n} in", str(n) if n < 10 else None, enabled=_has_selection, checked=partial(lambda n, s: s["ring_in"] == n, n)) for n in range(1, MAX_RING_IN + 1)),
+    Action("token.locate", "Locate token", enabled=_can_locate_token),
+    Action("token.remove", "Remove token", enabled=lambda s: s["selected_token"] is not None),
+    *(Action(f"ring.{n}", f"Ring {n} in", str(n) if n < 10 else None, enabled=_can_ring, checked=partial(lambda n, s: s["ring_in"] == n, n)) for n in range(1, MAX_RING_IN + 1)),
     Action("ring.clear", "Clear ring", "0", enabled=lambda s: s["ring_in"] is not None),
     Action("wounds.minus", "Wound -1", "-", enabled=_has_wounds),
     Action("wounds.plus", "Wound +1", "+", enabled=_has_wounds),
@@ -450,7 +464,7 @@ ACTIONS: tuple[Action, ...] = (
 class LiveFrame:
     """Result of one `LiveSession.step`. `image` is None until the first camera
     frame. `scale` is window pixels per source pixel (`BoardWindow`). `crop` is the board around
-    the selected base or the selected identified light terrain piece, or None.
+    the selected base, the selected token or the selected identified light terrain piece, or None.
     `aim_crop` is the board under the pointer (the shooter's side of "Shoot at"), or None."""
 
     image: np.ndarray | None
@@ -553,7 +567,7 @@ class LiveSession:
         self._navigator: tuple[Any, walls.Navigator] | None = None  # for the layout and its open openings
         self._wall_path: tuple[Any, Any] | None = None  # last path around walls, with its key
         self._wall_range: tuple[Any, Any] | None = None  # last range area, with its key
-        self._ring_bases: tuple[Any, list[int]] | None = None  # bases in the ring distance, with its key
+        self._ring_bases: tuple[Any, tuple[list[int], list[int]]] | None = None  # bases and tokens in the ring distance, with its key
         self.terrain_root = Path(terrain_root)
         self.types: dict[str, str] = {}  # terrain type folder -> name
         self._pending_type: str | None = None  # a type change that waits for a second choice
@@ -564,8 +578,11 @@ class LiveSession:
         self.selected_light: int | None = None  # index in the light shapes: the items of `terrain_map.light`, then `loose_light`
         self.locating_light = False  # "Locate terrain": the next click on the board is on a light terrain piece
         self._light_version = 0  # goes up when a light terrain outline changes
-        self._locate_image: np.ndarray | None = None  # "Locate terrain": the top-down image at its start (pointer crop)
-        self._light_crop_cache: tuple[tuple | None, np.ndarray | None] = (None, None)  # (selection key, crop) of `_light_crop`
+        self._locate_image: np.ndarray | None = None  # "Locate terrain" and "Locate token": the top-down image at its start (pointer crop, search)
+        self._crop_cache: tuple[tuple | None, np.ndarray | None] = (None, None)  # (selection key, crop) of `_board_crop`
+        self.tokens: list[tuple[float, float]] = []  # centres (mm) of the tokens that "Locate token" found; they stay until "Remove token"
+        self.selected_token: int | None = None  # index in `tokens`
+        self.locating_token = False  # "Locate token": the next click on the board is on a token
         self.maps: list[ter.MapEntry] = []
         self.terrain_type: str | None = None
         self.map_layout: str | None = None
@@ -600,8 +617,9 @@ class LiveSession:
         self.selected: int | None = None  # index of the selected base
         self.selected_operative: str | None = None  # label chosen in a team list that has no base in the snapshot
         self.target: int | None = None  # index of the second base of a distance
+        self.target_token: int | None = None  # index in `tokens` of the second point of a distance (in place of `target`)
         self.ring_in: int | None = None  # ring on the selected base, in inches
-        self._paused_measure: tuple[int | None, int | None, bool] | None = None  # (ring_in, target, movement) while "Shoot at" is on
+        self._paused_measure: tuple[int | None, int | None, int | None, bool] | None = None  # (ring_in, target, target_token, movement) while "Shoot at" is on
         self.adding = False  # "Locate operative": the next click on the board is the centre of a missed base
         self.new_base: int | None = None  # base that "Locate operative" made and the user did not name yet
         self.right_click: str | None = None  # what the last right click did: "name" (select for names) or "measure"
@@ -651,6 +669,8 @@ class LiveSession:
             "base.deselect": self._deselect,
             "base.remove": self._remove_base,
             "base.add": self._start_adding,
+            "token.locate": self._start_locating_token,
+            "token.remove": self._remove_token,
             **{f"ring.{n}": partial(self._set_ring, n) for n in range(1, MAX_RING_IN + 1)},
             "ring.clear": partial(self._set_ring, None),
             "wounds.minus": partial(self._add_wounds, -1),
@@ -793,16 +813,20 @@ class LiveSession:
         return LiveFrame(self.image, state, self.win.scale, self._selected_crop(), aim, self.image_region)
 
     def _selected_crop(self) -> np.ndarray | None:
-        """While "Locate operative" waits for a click: the
+        """While "Locate operative", "Locate terrain" or "Locate token" waits for a click: the
         board under the pointer (`_aim_crop`). Else the selected base with `PREVIEW_PAD_MM` of board around it, cut
         from the centre of its gallery crop (`ident.store_crop`). Else the
-        selected identified light terrain piece (`_light_crop`)."""
+        selected identified light terrain piece (`_light_crop`) or the selected token (`_token_crop`)."""
         if self.adding:
             return self._aim_crop()
         if self.locating_light:
             return self._aim_crop(self._locate_image, self._piece_span_mm())
+        if self.locating_token:
+            return self._aim_crop(self._locate_image)
         if self.selected_light is not None:
             return self._light_crop()
+        if self.selected_token is not None:
+            return self._token_crop()
         s, i = self.session, self.selected
         if s is None or i is None or i >= len(s.crops):
             return None
@@ -815,22 +839,35 @@ class LiveSession:
 
     def _light_crop(self) -> np.ndarray | None:
         """The board image around the selected identified light terrain
-        piece: its outline bounding box, square, with `PREVIEW_PAD_MM` each
-        side. From the snapshot while it is on the screen, else from the
-        frame at the time of the selection (one board warp per selection)."""
+        piece: its outline bounding box (`_board_crop`)."""
         k, outlines = self.selected_light, self._light_outlines()
         if k is None or k >= len(outlines) or not self._light_state()[k]["located"]:
             return None
-        key = (k, self._light_version, self.frozen, id(self.result))
-        if self._light_crop_cache[0] != key:
-            image, crop = self._light_image(), None
+        lo, hi = outlines[k].min(axis=0), outlines[k].max(axis=0)
+        return self._board_crop(("light", k, self._light_version), lo, hi)
+
+    def _token_crop(self) -> np.ndarray | None:
+        """The board image around the selected token (`_board_crop`)."""
+        k = self.selected_token
+        if k is None or k >= len(self.tokens):
+            return None
+        center, r = np.asarray(self.tokens[k], float), 0.5 * self.cfg.tokens_diameter_mm
+        return self._board_crop(("token", k, tuple(self.tokens[k])), center - r, center + r)
+
+    def _board_crop(self, key: tuple, lo: np.ndarray, hi: np.ndarray) -> np.ndarray | None:
+        """The board image around the box `lo`..`hi` (mm), square, with
+        `PREVIEW_PAD_MM` each side. From the snapshot while it is on the
+        screen, else from the frame at the time of the selection (one board
+        warp per selection: `key` names the selection)."""
+        key = (*key, self.frozen, id(self.result))
+        if self._crop_cache[0] != key:
+            image, crop = self._top_down_image(), None
             if image is not None:
-                lo, hi = outlines[k].min(axis=0), outlines[k].max(axis=0)
                 side = int(round((float(np.max(hi - lo)) + 2 * PREVIEW_PAD_MM) * self.cfg.bases_px_per_mm))
                 cx, cy = mm_to_rect(bases_config(self.cfg), ((lo + hi) / 2)[None])[0]
                 crop = np.ascontiguousarray(cv2.getRectSubPix(image, (side, side), (float(cx), float(cy))))
-            self._light_crop_cache = (key, crop)
-        return self._light_crop_cache[1]
+            self._crop_cache = (key, crop)
+        return self._crop_cache[1]
 
     def _piece_span_mm(self) -> float:
         """"Locate terrain": the pointer crop holds the largest piece file
@@ -1001,6 +1038,9 @@ class LiveSession:
             draw_bases(img, found, to_px)
         for i in self._near_opening(found):  # bases near the selected hatchway or breach point
             draw_circle_mm(img, found[i].center_mm, 0.5 * found[i].diameter_mm, to_px, RANGE_ZONE_COLOR)
+        for k, t in enumerate(self._token_circles()):  # the selected token: `_draw_measure`
+            if k != self.selected_token:
+                draw_circle_mm(img, t.center_mm, 0.5 * t.diameter_mm, to_px, TOKEN_COLOR, heavy=False)
         self._draw_measure(img, found)
         self._draw_shot(img, found)
 
@@ -1012,20 +1052,46 @@ class LiveSession:
         points = self.openings[self.selected_opening].points
         return measure.near_polygon([c.center_mm for c in found], [c.diameter_mm for c in found], points, OPENING_NEAR_IN * measure.MM_PER_INCH)
 
+    def _token_circles(self) -> list[Circle]:
+        """The tokens as circles of `tokens_diameter_mm`, for the measurement."""
+        d = self.cfg.tokens_diameter_mm
+        return [Circle(np.asarray(c, float), d, d, 1.0, 0.0, 0.0) for c in self.tokens]
+
+    def _source(self, found: list) -> Circle | None:
+        """What the ring and the distance start from: the selected base or the selected token."""
+        if self.selected is not None:
+            return found[self.selected]
+        if self.selected_token is not None:
+            return self._token_circles()[self.selected_token]
+        return None
+
+    def _target_circle(self, found: list) -> Circle | None:
+        """The second point of the distance: the target base or the target token."""
+        if self.target is not None:
+            return found[self.target]
+        if self.target_token is not None:
+            return self._token_circles()[self.target_token]
+        return None
+
+    def _moving(self) -> bool:
+        """The movement measurement is on and applies: only to a selected base, not to a token."""
+        return self.movement and self.selected is not None
+
     def _draw_measure(self, img: np.ndarray, found: list) -> None:
-        """The selected base, its ring, the second base and the distance."""
-        if self.selected is None:
+        """The selected base or token, its ring, the second base and the distance."""
+        a = self._source(found)
+        if a is None:
             return
-        to_px, a = self._to_px, found[self.selected]
+        to_px, moving = self._to_px, self._moving()
         draw_circle_mm(img, a.center_mm, 0.5 * a.diameter_mm, to_px, SELECTED_COLOR)
         around = self._walls_on()
-        if self.ring_in is not None and self.movement:
+        if self.ring_in is not None and moving:
             field, outline = self._field(found)
             draw_range_mm(img, outline, to_px, MEASURE_COLOR)
-        if self.movement:  # 1 in around each enemy: a move into it is a melee; over the movement area, so its fill does not tint it
+        if moving:  # 1 in around each enemy: a move into it is a melee; over the movement area, so its fill does not tint it
             for i in self._enemy_indexes(found):
                 draw_dashed_circle_mm(img, found[i].center_mm, 0.5 * found[i].diameter_mm + measure.MM_PER_INCH, to_px, RANGE_ZONE_COLOR)
-        if self.ring_in is not None and self.movement:
+        if self.ring_in is not None and moving:
             route = self._route(found)
             if route is not None:
                 draw_move_mm(img, route[1], field.radius, route[2], route[0], to_px)
@@ -1035,10 +1101,11 @@ class LiveSession:
             draw_range_mm(img, self._range_around(a), to_px, MEASURE_COLOR)
         elif self.ring_in is not None:
             draw_circle_mm(img, a.center_mm, measure.ring_radius_mm(a.diameter_mm, self.ring_in), to_px, MEASURE_COLOR)
-        for i in self._in_ring(found):  # other bases in the ring distance
-            draw_circle_mm(img, found[i].center_mm, 0.5 * found[i].diameter_mm, to_px, RANGE_ZONE_COLOR)
-        if self.target is not None:
-            b = found[self.target]
+        tokens = self._token_circles()
+        for c in [found[i] for i in self._in_ring(found)] + [tokens[k] for k in self._in_ring_tokens(found)]:  # other bases and tokens in the ring distance
+            draw_circle_mm(img, c.center_mm, 0.5 * c.diameter_mm, to_px, RANGE_ZONE_COLOR)
+        b = self._target_circle(found)
+        if b is not None:
             draw_circle_mm(img, b.center_mm, 0.5 * b.diameter_mm, to_px, MEASURE_COLOR)
             if around:
                 path = self._path_around(a, b)
@@ -1144,8 +1211,8 @@ class LiveSession:
         self._stop_shooting(restore=False)  # a new measurement replaces the paused one
         self.movement = not self.movement
         self.move_locked = False
-        if self.movement:
-            self.target = None  # no second base while the movement is measured
+        if self.movement and self.selected is not None:
+            self.target = self.target_token = None  # no second base while the movement is measured
         self.dirty = True
 
     def _hover(self, x: float | None, y: float | None) -> None:
@@ -1170,8 +1237,8 @@ class LiveSession:
             self._stop_shooting(restore=True)
         else:
             # the measurement (ring, second base, movement) waits until "Shoot at" stops
-            self._paused_measure = (self.ring_in, self.target, self.movement)
-            self.ring_in = self.target = None
+            self._paused_measure = (self.ring_in, self.target, self.target_token, self.movement)
+            self.ring_in = self.target = self.target_token = None
             self.movement = self.move_locked = False
             self.shooting = True
         self.dirty = True
@@ -1181,7 +1248,7 @@ class LiveSession:
         paused, self._paused_measure = self._paused_measure, None
         self.shooting = self.shot_locked = False
         if restore and paused is not None:
-            self.ring_in, self.target, self.movement = paused
+            self.ring_in, self.target, self.target_token, self.movement = paused
 
     def _lock_at(self, x: float, y: float) -> None:
         """A left click while "Shoot at" is on, or on the movement area of a
@@ -1332,27 +1399,37 @@ class LiveSession:
 
     def _in_ring(self, found: list) -> list[int]:
         """Indexes of the other bases with the rim within the ring distance of
-        the selected base (around the walls when that is on). Empty while
+        the selected base or token (around the walls when that is on). Empty while
         movement is measured."""
-        if self.selected is None or not self.ring_in or self.movement or not found:
-            return []
-        a, reach = found[self.selected], self.ring_in * measure.MM_PER_INCH
-        others = [i for i in range(len(found)) if i != self.selected]
+        return self._in_ring_both(found)[0]
+
+    def _in_ring_tokens(self, found: list) -> list[int]:
+        """`_in_ring` for the tokens: indexes in `tokens`, without the selected token."""
+        return self._in_ring_both(found)[1]
+
+    def _in_ring_both(self, found: list) -> tuple[list[int], list[int]]:
+        """(base indexes, token indexes) in the ring distance, kept until a base, a token or the terrain changes."""
+        a = self._source(found)
+        tokens = self._token_circles()
+        if a is None or not self.ring_in or self._moving() or not (found or tokens):
+            return [], []
+        reach = self.ring_in * measure.MM_PER_INCH
         around = self._walls_on()
         nav_key, nav = self._nav() if around else (None, None)
-        key = (nav_key, self.selected, self.ring_in, tuple(self._base_key(c) for c in found))
+        key = (nav_key, self.selected, self.selected_token, self._base_key(a), self.ring_in, tuple(self._base_key(c) for c in found), tuple(self.tokens))
         if self._ring_bases is None or self._ring_bases[0] != key:
-            inside = []
-            for i in others:
-                b = found[i]
+
+            def near(b) -> bool:
                 if around:
                     path = nav.path(a.center_mm, a.diameter_mm, b.center_mm, b.diameter_mm)
                     gap = np.inf if path is None else path[0]
                 else:
                     gap = measure.rim_gap(a.center_mm, a.diameter_mm, b.center_mm, b.diameter_mm)[0]
-                if gap <= reach:
-                    inside.append(i)
-            self._ring_bases = (key, inside)
+                return gap <= reach
+
+            bases = [i for i, b in enumerate(found) if i != self.selected and near(b)]
+            near_tokens = [k for k, t in enumerate(tokens) if k != self.selected_token and near(t)]
+            self._ring_bases = (key, (bases, near_tokens))
         return self._ring_bases[1]
 
     def _toggle_around_walls(self) -> None:
@@ -1463,13 +1540,18 @@ class LiveSession:
             "light": self._light_state(),
             "selected_light": None if self.selected_light is None else self._light_state()[self.selected_light],
             "locating_light": self.locating_light,
+            "tokens": self._tokens_state(),
+            "selected_token": None if self.selected_token is None else self._tokens_state()[self.selected_token],
+            "locating_token": self.locating_token,
             "light_files": sorted(self.pieces),
             "light_can_locate": self.terrain_map is not None and any(item.key in self.pieces for item in self.terrain_map.light),
             "openings": [{"index": i, "kind": sh.kind, "open": i in self.opened} for i, sh in enumerate(self.openings)],
             "selected_wounds": self._selected_wounds_state(),
             "target": self.target,
+            "target_token": self.target_token,
             "ring_in": self.ring_in,
             "in_ring": self._in_ring(self._found()),
+            "in_ring_tokens": self._in_ring_tokens(self._found()),
             "distance": self._distance_state(),
             "candidates": self._candidates_state(),
             "copy_choices": self._copy_choices_state(),
@@ -1504,10 +1586,11 @@ class LiveSession:
 
     def _distance_state(self) -> dict[str, Any] | None:
         """`around`: measured around the walls; then `mm` and `in` are None when there is no path."""
-        if self.selected is None or self.target is None:
-            return None
         found = self._found()
-        a, b = found[self.selected], found[self.target]
+        a = self._source(found)
+        b = self._target_circle(found)
+        if a is None or b is None:
+            return None
         if self._walls_on():
             path = self._path_around(a, b)
             if path is None:
@@ -1516,15 +1599,23 @@ class LiveSession:
         gap = measure.rim_gap(a.center_mm, a.diameter_mm, b.center_mm, b.diameter_mm)[0]
         return {"mm": _num(gap), "in": _num(gap / measure.MM_PER_INCH), "around": False}
 
+    def _positions_px(self, centers_mm: list) -> list[list[float] | None]:
+        """Window pixels (whole image at 100%) of board points; None each
+        without a board mapping (live frame without a board fit)."""
+        if not centers_mm or not self._mapped():
+            return [None] * len(centers_mm)
+        px = np.asarray(self._src_px(np.array(centers_mm, float).reshape(-1, 2)), float).reshape(-1, 2) * self.win.scale
+        return [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in px]
+
+    def _tokens_state(self) -> list[dict[str, Any]]:
+        positions = self._positions_px([np.asarray(c, float) for c in self.tokens])
+        return [{"index": k, "center_mm": [round(float(c[0]), 1), round(float(c[1]), 1)], "diameter_mm": float(self.cfg.tokens_diameter_mm), "position_px": p} for k, (c, p) in enumerate(zip(self.tokens, positions))]
+
     def _bases_state(self) -> list[dict[str, Any]]:
         found = self._found()
         if not found:
             return []
-        centers = np.array([c.center_mm for c in found]).reshape(-1, 2)
-        if self._mapped():
-            positions = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in np.asarray(self._src_px(centers), float).reshape(-1, 2) * self.win.scale]
-        else:  # live frame without a board fit
-            positions = [None] * len(found)
+        positions = self._positions_px([c.center_mm for c in found])
         idents = self.session.idents if self.session is not None else [None] * len(found)
         return [
             {
@@ -1992,8 +2083,8 @@ class LiveSession:
                 self.last_positions = named
         self.moved_from = {}
         self.result = self.snap = self.session = self.shown = None
-        self.selected = self.target = self.ring_in = self.selected_opening = self.new_base = None
-        self.adding = self.locating_light = self.move_locked = False
+        self.selected = self.target = self.target_token = self.ring_in = self.selected_opening = self.new_base = self.selected_token = None
+        self.adding = self.locating_light = self.locating_token = self.move_locked = False
         self._stop_shooting(restore=False)
         self.frozen = False
 
@@ -2135,9 +2226,9 @@ class LiveSession:
 
     def _set_selected(self, index: int | None) -> None:
         """A new selected base starts with no ring and no second base. Only
-        one thing is selected: a base or an opening."""
+        one thing is selected: a base, an opening, a light terrain piece or a token."""
         self.selected = index
-        self.target = self.ring_in = self.selected_opening = self.selected_operative = self.selected_light = None
+        self.target = self.target_token = self.ring_in = self.selected_opening = self.selected_operative = self.selected_light = self.selected_token = None
         self.move_locked = False
         self._stop_shooting(restore=False)
         if index != self.new_base:
@@ -2175,10 +2266,10 @@ class LiveSession:
         """Go back to the live video, from the snapshot or the minimap. The
         bases, names and selection of the snapshot stay, in board mm, until
         the next snapshot. In the live
-        video the key clears the selection. While a base is added, it only
-        stops that."""
-        if self.adding or self.locating_light:
-            self.adding = self.locating_light = False
+        video the key clears the selection. While a base, a terrain piece or
+        a token is located, it only stops that."""
+        if self.adding or self.locating_light or self.locating_token:
+            self.adding = self.locating_light = self.locating_token = False
         elif self.shooting:
             self._toggle_shooting()
         elif self.frozen or self._minimap_on():
@@ -2291,7 +2382,7 @@ class LiveSession:
 
     # --- light terrain on the board -------------------------------------------------
 
-    def _light_image(self) -> np.ndarray | None:
+    def _top_down_image(self) -> np.ndarray | None:
         """The top-down image for the search: of the snapshot while it is on
         the screen, else of the newest frame."""
         if self.frozen and self.result is not None and self.result.scratch.get("bases_image") is not None:
@@ -2309,7 +2400,7 @@ class LiveSession:
             return
         todo = [k for k, item in enumerate(self.terrain_map.light) if item.key in self.pieces and k not in self.light_poses]
         no_file = sorted({item.key for item in self.terrain_map.light if item.key not in self.pieces})
-        image = self._light_image() if todo else None
+        image = self._top_down_image() if todo else None
         if todo and image is None:
             self.notice.error("no board in the image: the terrain cannot be identified")
             return
@@ -2372,11 +2463,11 @@ class LiveSession:
         if not self.pieces:
             self.notice.error("no outline file of a light terrain piece")
             return
-        self._locate_image = self._light_image()  # also the pointer crop: one board warp
+        self._locate_image = self._top_down_image()  # also the pointer crop: one board warp
         if self._locate_image is None:
             self.notice.error("no board in the image: the terrain cannot be located")
             return
-        self.adding = False
+        self.adding = self.locating_token = False
         self.locating_light = True
         self._set_selected(None)
         self.notice.say("click the terrain piece, Esc to cancel")
@@ -2413,7 +2504,7 @@ class LiveSession:
         (`loose_light`). Returns the index of the found piece in the light
         shapes (as `selected_light`), else None. `image`: the top-down image
         to search, else `_light_image`."""
-        image = self._light_image() if image is None else image
+        image = self._top_down_image() if image is None else image
         if image is None:
             self.notice.error("no board in the image: the terrain cannot be located")
             return None
@@ -2443,6 +2534,63 @@ class LiveSession:
         self._build_shapes()
         self.notice.ok(f"light terrain {key} located")
         return k
+
+    # --- tokens -----------------------------------------------------------------------
+
+    def _start_locating_token(self) -> None:
+        """"Locate token": the next click is on a token on the board. `Esc`
+        stops it. It needs no snapshot and no reference (a reference helps)."""
+        self._locate_image = self._top_down_image()  # also the pointer crop: one board warp
+        if self._locate_image is None:
+            self.notice.error("no board in the image: the token cannot be located")
+            return
+        self.adding = self.locating_light = False
+        self.locating_token = True
+        self._set_selected(None)
+        self.notice.say("click the token, Esc to cancel")
+
+    def _locate_token_at(self, x: float, y: float) -> None:
+        """The click of "Locate token" at pixel (x, y): `pipeline.find_token_near`
+        on the top-down image of the start. A new token is selected. With no
+        token there, "Locate token" stays on: the user clicks again."""
+        at = self._to_mm(x, y)
+        image = self._locate_image
+        if at is None or image is None:
+            print("locate token: no board position under the click")
+            return
+        others = [(c.center_mm, c.diameter_mm) for c in (*self._found(), *self._token_circles())]
+        with self._task(TASK_TEXT["token.locate"]) as step:
+            circle = find_token_near(image, self.cfg, at, self.pipe.cache.get("bases_reference"), others)
+            step(1, 1)
+        if circle is None:
+            self.notice.error(f"no {self.cfg.tokens_diameter_mm:g} mm token found there: click the middle of the token")
+            return
+        print(f"locate token: ({circle.center_mm[0]:.1f}, {circle.center_mm[1]:.1f}) mm, edge coverage {circle.coverage:.2f}")
+        self.locating_token, self._locate_image = False, None
+        self.tokens.append((float(circle.center_mm[0]), float(circle.center_mm[1])))
+        self._select_token(len(self.tokens) - 1)
+        self.notice.ok("token located")
+
+    def _token_under(self, x: float, y: float) -> int | None:
+        """The token at pixel (x, y) of the returned image."""
+        p_mm = self._to_mm(x, y) if self.tokens else None
+        if p_mm is None:
+            return None
+        return measure.base_at([np.asarray(c, float) for c in self.tokens], [self.cfg.tokens_diameter_mm] * len(self.tokens), p_mm)
+
+    def _select_token(self, index: int | None) -> None:
+        self._set_selected(None)
+        self.selected_token = index
+
+    def _remove_token(self) -> None:
+        """"Remove token": the selected token goes."""
+        k = self.selected_token
+        if k is None or k >= len(self.tokens):
+            self.notice.say("click a token first")
+            return
+        del self.tokens[k]
+        self._set_selected(None)
+        self.notice.say("token removed")
 
     def _light_state(self) -> list[dict[str, Any]]:
         """Each light terrain piece: `located`: found on the board (real
@@ -2687,12 +2835,15 @@ class LiveSession:
 
     def _click(self, x: float, y: float) -> None:
         """A left click selects the base there (a click on the selected base
-        takes it away). Without a base there, a click on a hatchway or a
-        breach point selects it. A right click measures (`_select_for_names`)."""
+        takes it away). Without a base there, a click on a token, a hatchway, a
+        breach point or a light terrain piece selects it. A right click measures (`_select_for_names`)."""
         if not self._mapped():
             return
         if self.locating_light:
             self._locate_light_at(x, y)
+            return
+        if self.locating_token:
+            self._locate_token_at(x, y)
             return
         if self.adding:
             self._add_at(x, y)
@@ -2704,7 +2855,10 @@ class LiveSession:
                 self._lock_at(x, y)
                 return
         index = self._base_under(x, y)
-        if index is None:
+        token = self._token_under(x, y) if index is None else None
+        if token is not None:
+            self._select_token(None if token == self.selected_token else token)
+        elif index is None:
             opening = self._opening_under(x, y)
             light = self._light_under(x, y) if opening is None else None
             if light is not None:
@@ -2715,25 +2869,36 @@ class LiveSession:
             self._set_selected(None if index == self.selected else index)
 
     def _select_for_names(self, x: float, y: float) -> None:
-        """A right click. With a selected base, a right click on another base
-        makes it the target of the distance (again: takes it away; nothing while
-        the movement is measured). Else the
+        """A right click. With a selected base or token, a right click on another base
+        or token makes it the target of the distance (again: takes it away; nothing while
+        the movement of a base is measured). Else the
         base there becomes the selected base, to fix its name (a front end
-        can open its name popup: `right_click` is "name")."""
+        can open its name popup: `right_click` is "name"); a token there becomes the selected token."""
         self.right_click = None
         if not self._mapped():
             return
         index = self._base_under(x, y)
-        if index is None:
+        token = self._token_under(x, y) if index is None else None
+        source = self.selected is not None or self.selected_token is not None
+        if token is not None and not source:
+            self._select_token(token)
+            return
+        if index is None and token is None:
             self._select_opening(self._opening_under(x, y))
             return
-        if self.selected is not None and index != self.selected:
-            if self.movement:
+        on_source = index == self.selected if token is None else token == self.selected_token
+        if source and not on_source:
+            if self._moving():
                 return
             self._stop_shooting(restore=False)
-            self.target = None if index == self.target else index
+            if token is None:
+                self.target, self.target_token = (None if index == self.target else index), None
+            else:
+                self.target, self.target_token = None, (None if token == self.target_token else token)
             self.right_click = "measure"
             self.dirty = True
+            return
+        if index is None:  # a right click on the selected token
             return
         self.right_click = "name"
         self._set_selected(index)
@@ -2744,8 +2909,8 @@ class LiveSession:
             self.notice.error(f"no operative with a {s.diameters_mm[index]:g} mm base in the gallery: battlesight enroll")
 
     def _set_ring(self, inches: int | None) -> None:
-        if self.selected is None:
-            self.notice.say("click a base first")
+        if self.selected is None and self.selected_token is None:
+            self.notice.say("click a base or a token first")
             return
         self._stop_shooting(restore=False)
         self.move_locked = False
@@ -2987,7 +3152,7 @@ class LiveSession:
         detector missed. `Esc` stops it."""
         if self.adding or not self._need_model():
             return
-        self.locating_light = False
+        self.locating_light = self.locating_token = False
         if not self.frozen and self.session is None and not self._need_frame():
             return
         self.busy = True

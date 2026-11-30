@@ -9,6 +9,7 @@ PySide6, imported only inside `app.cmd_live`. The game core is `live.py` (`docs/
 - `layouts/`: `LAYOUTS`:
   - `rosters` = default. Top bar with View / Commands (Debug check box at the bottom) / Inspector / Reference sections and a `TeamRoster` each side. Game bar between top bar and video: `GameControl` in the centre (`TURN: - X +`, Crit Op list), team choice of each side (`TeamRoster(team_on_top=False)`, the layout places `roster.team`). `ScoreCounter` (no title; CP on top, total in the team colour) below each team list. Badge: Live = red dot, Snapshot = blue pause sign, Minimap = green square.
   - `inspector` = state-driven panel with the name list.
+  - Both inspectors have a `token` page (selected token: image, rings, distance, "Remove token") and show the pointer crop page while `locating_token` (`parts.locating`).
   - `panel` = controls generated from `ACTIONS`, name popup.
 - No settings file: the layout name goes to the session (`view.layout`) and lives in the saved game state (`--state`). Layouts take no options.
 

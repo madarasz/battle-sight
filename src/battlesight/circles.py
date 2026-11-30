@@ -1,4 +1,4 @@
-"""Round bases (and later tokens) of known diameters in the top-down image.
+"""Round bases and tokens of known diameters in the top-down image.
 
 Priority 3 of the plan. Pure geometry, no training:
 
@@ -19,6 +19,10 @@ The diameter is the base bottom, where it touches the board. The bottom edge
 lies on the play surface, so the board plane homography maps it without
 parallax. The top of the base is smaller and is not used.
 
+A token has no dark rim: its face can be lighter or darker than the board.
+`CircleParams.any_polarity` accepts both (an edge with the darker side
+inside or outside the circle), for the token search (`pipeline.find_token_near`).
+
 All functions work on one image in rectified pixels: px = (mm + origin_mm) * px_per_mm.
 """
 
@@ -36,6 +40,8 @@ N_RAYS = 120
 # narrow on the side away from the camera, so the samples stay near the edge.
 RIM_IN_MM = (0.5, 1.0)
 RIM_OUT_MM = 1.25  # board sample outside the edge
+# `any_polarity` (tokens): one sample inside the edge, the near one. A token
+# can have a thin dark edge around a light face: the far sample is on the face.
 FIXED_MIN_RAYS = 0.25  # part of the rays with an edge, fixed-radius fit
 
 
@@ -52,6 +58,8 @@ class CircleParams:
     max_proposals: int = 150  # per diameter
     min_foreground: float = 0.25  # with a reference: part of the disc that changed
     fixed_radius: bool = False  # keep the class radius in the fit (the search for one known base)
+    any_polarity: bool = False  # also a light disc on a darker board (a token), not only a dark rim
+    min_arc: float = 0.0  # longest unbroken part of the rim with edge support (0..1); board print gives short pieces only
 
     @classmethod
     def from_config(cls, cfg: BoardConfig, origin_mm: float) -> CircleParams:
@@ -120,6 +128,13 @@ def _rim_test(inner: np.ndarray, inner2: np.ndarray, outer: np.ndarray, p: Circl
     return (outer - rim > p.min_contrast) & (rim < p.rim_ratio * outer)
 
 
+def _face_test(inner: np.ndarray, inner2: np.ndarray, outer: np.ndarray, p: CircleParams) -> np.ndarray:
+    """`_rim_test` the other way round (`any_polarity`): a light face inside
+    the edge, a darker board outside."""
+    face = np.minimum(inner, inner2)
+    return (face - outer > p.min_contrast) & (outer < p.rim_ratio * face)
+
+
 def _proposals(g: np.ndarray, gx: np.ndarray, gy: np.ndarray, p: CircleParams, allowed: np.ndarray, edge_min: float) -> list[tuple[float, float, float]]:
     """(x, y, diameter) proposals from gradient votes, best first per diameter.
     Only edge pixels that pass the rim test vote."""
@@ -134,16 +149,23 @@ def _proposals(g: np.ndarray, gx: np.ndarray, gy: np.ndarray, p: CircleParams, a
         y = np.clip(np.rint(ys + depth_mm * s * ny).astype(np.int64), 0, h - 1)
         return g[y, x]
 
-    ok = _rim_test(at(-RIM_IN_MM[0]), at(-RIM_IN_MM[1]), at(RIM_OUT_MM), p)
-    xs, ys, nx, ny = xs[ok], ys[ok], nx[ok], ny[ok]
+    # The gradient points from dark to light. A dark rim: the centre lies
+    # against the gradient; a light face (`any_polarity`): along it.
+    far = RIM_IN_MM[0] if p.any_polarity else RIM_IN_MM[1]
+    ok = _rim_test(at(-RIM_IN_MM[0]), at(-far), at(RIM_OUT_MM), p)
+    sides = [(ok, -1.0)]
+    if p.any_polarity:
+        sides.append((_face_test(at(RIM_IN_MM[0]), at(far), at(-RIM_OUT_MM), p), 1.0))
+    xs, ys = np.concatenate([xs[k] for k, _ in sides]), np.concatenate([ys[k] for k, _ in sides])
+    nx, ny = np.concatenate([sign * nx[k] for k, sign in sides]), np.concatenate([sign * ny[k] for k, sign in sides])  # towards the centre
     small = allowed[::2, ::2]  # votes go to a half-resolution map
     out = []
     for d in p.diameters_mm:
         acc = np.zeros(small.shape, np.float32)
         for r_mm in (0.5 * d - 0.75, 0.5 * d, 0.5 * d + 0.75):
             r = r_mm * p.px_per_mm
-            cx = np.rint((xs - r * nx) / 2).astype(np.int64)
-            cy = np.rint((ys - r * ny) / 2).astype(np.int64)
+            cx = np.rint((xs + r * nx) / 2).astype(np.int64)
+            cy = np.rint((ys + r * ny) / 2).astype(np.int64)
             ok = (cx >= 0) & (cx < acc.shape[1]) & (cy >= 0) & (cy < acc.shape[0])
             np.add.at(acc, (cy[ok], cx[ok]), 1.0)
         acc = cv2.GaussianBlur(acc, (0, 0), 1.0)
@@ -161,8 +183,11 @@ def _sample(img: np.ndarray, X: np.ndarray, Y: np.ndarray) -> np.ndarray:
     return cv2.remap(img, X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _ray_edges(g: np.ndarray, x0: float, y0: float, r: float, p: CircleParams) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _ray_edges(g: np.ndarray, x0: float, y0: float, r: float, p: CircleParams, light: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Rim edge on each ray from (x0, y0) near radius r.
+
+    `light` (with `any_polarity`): the edge of a light face to a darker
+    board in place of a dark rim to a lighter board.
 
     Returns (radius px per ray, NaN where no rim edge; rim band L; board L outside)."""
     s = p.px_per_mm
@@ -175,11 +200,17 @@ def _ray_edges(g: np.ndarray, x0: float, y0: float, r: float, p: CircleParams) -
     rs = np.arange(lo, r + p.search_mm * s + (k_out + 1) * step, step)
     prof = _sample(g, x0 + ca * rs[None, :], y0 + sa * rs[None, :])
     d = np.gradient(prof, axis=1) / step  # L per px, outward
-    inner = np.maximum(np.roll(prof, k_in[0], axis=1), np.roll(prof, k_in[1], axis=1))  # rim band, inside each sample
+    in_a = np.roll(prof, k_in[0], axis=1)
+    in_b = in_a if p.any_polarity else np.roll(prof, k_in[1], axis=1)
+    inner = np.maximum(in_a, in_b)  # rim band, inside each sample
     outer = np.roll(prof, -k_out, axis=1)
-    ok = _rim_test(inner, inner, outer, p) & (d > 0)
+    if light:
+        inner = np.minimum(in_a, in_b)  # the face
+        ok = _face_test(inner, inner, outer, p) & (d < 0)
+    else:
+        ok = _rim_test(inner, inner, outer, p) & (d > 0)
     ok[:, : k_in[1]] = ok[:, -k_out:] = False
-    score = np.where(ok, d, 0.0)
+    score = np.where(ok, np.abs(d), 0.0)
     j = score.argmax(axis=1)
     rows = np.arange(N_RAYS)
     found = score[rows, j] > 0
@@ -265,7 +296,7 @@ def _verify(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CircleParams) -
     coverage = float(keep.sum()) / N_RAYS
     if coverage < p.min_coverage:
         return None
-    contrast = float(np.median((outer[good] - inner[good])[keep]))
+    contrast = float(np.median(np.abs(outer[good] - inner[good])[keep]))  # a light face: inner > outer
     rms = float(np.sqrt((res[keep] ** 2).mean())) / s
     center_mm = cc / s - p.origin_mm
     return Circle(center_mm, float(classes[k]), float(fit_d), coverage, rms, contrast)
@@ -273,7 +304,18 @@ def _verify(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CircleParams) -
 
 def _verify_fixed(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CircleParams) -> Circle | None:
     """`_verify` with the radius of the class from the start: a free fit goes
-    to the model or a shadow when most of the rim is hidden."""
+    to the model or a shadow when most of the rim is hidden. With
+    `any_polarity`: one fit for each side (dark inside, light inside), the
+    better one. The edge of a token keeps one side all round, the board print
+    near it has both."""
+    if not p.any_polarity:
+        return _verify_side(g, x0, y0, d_mm, p, False)
+    fits = [c for c in (_verify_side(g, x0, y0, d_mm, p, light) for light in (False, True)) if c is not None]
+    return max(fits, key=lambda c: (c.coverage, -c.rms_mm)) if fits else None
+
+
+def _verify_side(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CircleParams, light: bool) -> Circle | None:
+    """`_verify_fixed` with the edges of one side (`_ray_edges`)."""
     s = p.px_per_mm
     a = np.linspace(0, 2 * np.pi, N_RAYS, endpoint=False)
     dirs = np.c_[np.cos(a), np.sin(a)]
@@ -283,7 +325,7 @@ def _verify_fixed(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CirclePar
     tol = 1.0 * s
     min_rays = FIXED_MIN_RAYS * N_RAYS
     for _ in range(4):  # rays from the better centre each round
-        rad, inner, outer = _ray_edges(g, c[0], c[1], r, p)
+        rad, inner, outer = _ray_edges(g, c[0], c[1], r, p, light)
         good = ~np.isnan(rad)
         if good.sum() < min_rays:
             return None
@@ -304,9 +346,26 @@ def _verify_fixed(g: np.ndarray, x0: float, y0: float, d_mm: float, p: CirclePar
     coverage = float(keep.sum()) / N_RAYS
     if coverage < p.min_coverage:
         return None
-    contrast = float(np.median((outer[good] - inner[good])[keep]))
+    if p.min_arc > 0:
+        support = np.zeros(N_RAYS, bool)
+        support[np.flatnonzero(good)[keep]] = True
+        if _longest_arc(support) < p.min_arc:
+            return None
+    contrast = float(np.median(np.abs(outer[good] - inner[good])[keep]))  # a light face: inner > outer
     rms = float(np.sqrt((res[keep] ** 2).mean())) / s
     return Circle(c / s - p.origin_mm, float(d_mm), float(d_mm), coverage, rms, contrast)
+
+
+def _longest_arc(support: np.ndarray) -> float:
+    """Longest run of consecutive True rays (around the circle), as a part of all rays."""
+    if support.all():
+        return 1.0
+    start = int(np.argmin(support))  # a gap: the runs do not wrap around from here
+    best = run = 0
+    for v in np.roll(support, -start):
+        run = run + 1 if v else 0
+        best = max(best, run)
+    return best / len(support)
 
 
 def find_circles(img: np.ndarray, p: CircleParams, region: np.ndarray | None = None, foreground: np.ndarray | None = None) -> list[Circle]:

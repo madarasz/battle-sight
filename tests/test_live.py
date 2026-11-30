@@ -758,7 +758,7 @@ def test_ring_keys_need_a_selected_base(tmp_path):
     session, _ = bases_snapshot(tmp_path, cfg, frame)
     session.dispatch("ring.3")
     s = session.state()
-    assert s["ring_in"] is None and s["notice"]["text"] == "click a base first"
+    assert s["ring_in"] is None and s["notice"]["text"] == "click a base or a token first"
     assert not next(a for a in ACTIONS if a.id == "ring.3").enabled(s)
 
 
@@ -2821,3 +2821,197 @@ def test_moved_operatives_show_their_old_place_until_the_names_are_confirmed(tmp
     calls.clear()
     session.step(game)
     assert not calls
+
+
+# --- tokens ("Locate token") ------------------------------------------------------------
+
+TOKEN_AT = (300.0, 420.0)  # 20 mm, light face; GAME has Nob at (300, 350) and Grot at (150, 500)
+
+
+def token_board(cfg, tokens=((TOKEN_AT, 220),)):
+    """The GAME board with round 20 mm tokens ((centre mm, grey)) painted on it."""
+    frame = paint_board(cfg, GAME)
+    for (x, y), gray in tokens:  # the frame has 2 px per mm and 80 mm of table around the board
+        cv2.circle(frame, (int(round((x + 80.0) * 2.0 * 16)), int(round((y + 80.0) * 2.0 * 16))), int(round(10.0 * 2.0 * 16)), (gray, gray, gray), -1, cv2.LINE_AA, 4)
+    return frame
+
+
+def locate_token(session, frame, at_mm):
+    session.dispatch("token.locate")
+    assert session.state()["locating_token"] is True
+    click_mm(session, at_mm, "board.hover")
+    assert session.current().crop is not None  # the board under the pointer
+    click_mm(session, at_mm)
+    return session.step(frame).state
+
+
+def test_locate_token_selects_it_and_measures_like_a_base(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg)
+    session, s = bases_snapshot(tmp_path, cfg, frame)
+    assert s["tokens"] == [] and ACTIONS_BY_ID["token.locate"].enabled(s) and not ACTIONS_BY_ID["token.remove"].enabled(s)
+    s = locate_token(session, frame, (TOKEN_AT[0] + 5.0, TOKEN_AT[1] - 4.0))
+    assert_json_safe(s)
+    (token,) = s["tokens"]
+    assert np.linalg.norm(np.subtract(token["center_mm"], TOKEN_AT)) < 1.0 and token["diameter_mm"] == 20.0
+    assert s["locating_token"] is False and s["selected_token"] == token and s["selected"] is None
+    assert s["notice"]["text"] == "token located" and ACTIONS_BY_ID["token.remove"].enabled(s)
+    crop = session.current().crop  # the image of the token
+    assert crop is not None and crop.shape[0] == int(round((20.0 + 2 * PREVIEW_PAD_MM) * cfg.bases_px_per_mm))
+
+    # Rings: the bases with the rim in reach get the yellow rim; movement does not apply to a token.
+    found = session._found()
+    t = session._token_circles()[0]
+    gaps = [measure.rim_gap(t.center_mm, t.diameter_mm, c.center_mm, c.diameter_mm)[0] for c in found]
+    session.dispatch("measure.move")
+    for n in (1, 3, 6):
+        assert ACTIONS_BY_ID[f"ring.{n}"].enabled(s)
+        session.dispatch(f"ring.{n}")
+        s = session.step(frame).state
+        assert s["ring_in"] == n and s["selected_token"] is not None
+        assert s["in_ring"] == [i for i, g in enumerate(gaps) if g <= n * measure.MM_PER_INCH] and s["move"] is None
+
+    # Right click on a base: the distance from the token rim.
+    nob = min(range(len(found)), key=lambda i: np.linalg.norm(found[i].center_mm - GAME["Nob"][0]))
+    click_base(session, s, nob, "board.select")
+    s = session.step(frame).state
+    assert s["target"] == nob and s["right_click"] == "measure"
+    assert s["distance"]["mm"] == pytest.approx(gaps[nob], abs=1e-3)
+
+    # A click elsewhere takes the selection away, a click on the token selects it again.
+    session.dispatch("base.deselect")
+    assert session.state()["selected_token"] is None
+    click_mm(session, TOKEN_AT)
+    assert session.state()["selected_token"]["index"] == 0
+    click_base(session, session.state(), nob)
+    assert session.state()["selected"] == nob and session.state()["selected_token"] is None
+    assert len(session.step(frame).state["tokens"]) == 1  # the token stays
+
+    # The token stays across a new snapshot; "Remove token" takes it away.
+    session.dispatch("snapshot.bases")
+    s = session.step(frame).state
+    assert len(s["tokens"]) == 1 and s["selected_token"] is None
+    click_mm(session, TOKEN_AT)
+    session.dispatch("token.remove")
+    s = session.step(frame).state
+    assert s["tokens"] == [] and s["selected_token"] is None and s["notice"]["text"] == "token removed"
+
+
+def test_locate_token_draws_the_token_colour(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg)
+    session, _ = bases_snapshot(tmp_path, cfg, frame)
+    locate_token(session, frame, TOKEN_AT)
+    session.dispatch("base.deselect")
+    img = session.step(frame).image
+    p = np.rint(np.asarray(session._to_px(np.array([[TOKEN_AT[0] + 10.0, TOKEN_AT[1]]])), float).reshape(2) * session.win.scale).astype(int)
+    assert near_color(img[p[1] - 2 : p[1] + 3, p[0] - 2 : p[0] + 3], colors.TOKEN_COLOR).any()
+
+
+def test_locate_token_in_the_live_video_keeps_waiting_and_esc_stops(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg, tokens=(((450.0, 500.0), 20),))  # a dark token
+    session = make_session(tmp_path, cfg, frame)
+    settled(session, frame)
+    assert session.state()["mode"] == "live"
+    session.dispatch("token.locate")
+    click_mm(session, (500.0, 600.0))  # nothing there
+    s = session.step(frame).state
+    assert s["locating_token"] is True and s["tokens"] == [] and s["notice"]["level"] == "error"
+    click_mm(session, (446.0, 503.0))
+    s = session.step(frame).state
+    assert len(s["tokens"]) == 1 and s["mode"] == "live"  # no snapshot needed
+    session.dispatch("token.locate")
+    session.dispatch("snapshot.back")
+    assert session.state()["locating_token"] is False and session.state()["selected_token"] is None
+
+
+def test_tokens_are_saved_and_restored(tmp_path):
+    from battlesight import state as savestate
+
+    cfg = ident_cfg()
+    frame = token_board(cfg)
+    session, _ = bases_snapshot(tmp_path, cfg, frame)
+    locate_token(session, frame, TOKEN_AT)
+    session.dispatch("ring.2")
+    savestate.write(session, tmp_path / "save")
+    other = make_session(tmp_path, cfg, frame)
+    settled(other, frame)
+    savestate.apply(other, tmp_path / "save")
+    s = other.step(frame).state
+    assert s["tokens"] == session.state()["tokens"] and s["selected_token"]["index"] == 0 and s["ring_in"] == 2
+
+
+SECOND_TOKEN_AT = (380.0, 470.0)  # a dark token
+
+
+def test_tokens_measure_to_each_other_and_from_a_base(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg, tokens=((TOKEN_AT, 220), (SECOND_TOKEN_AT, 20)))
+    session, _ = bases_snapshot(tmp_path, cfg, frame)
+    locate_token(session, frame, TOKEN_AT)
+    s = locate_token(session, frame, SECOND_TOKEN_AT)
+    assert len(s["tokens"]) == 2 and s["selected_token"]["index"] == 1
+    a, b = session._token_circles()
+    gap = measure.rim_gap(a.center_mm, a.diameter_mm, b.center_mm, b.diameter_mm)[0]
+
+    # Selected token, right click on the other token: the distance between the token rims.
+    click_mm(session, TOKEN_AT, "board.select")
+    s = session.step(frame).state
+    assert s["target_token"] == 0 and s["target"] is None and s["right_click"] == "measure"
+    assert s["distance"]["mm"] == pytest.approx(gap, abs=1e-3)
+    click_mm(session, SECOND_TOKEN_AT, "board.select")  # on the selected token: nothing
+    assert session.state()["target_token"] == 0
+    click_mm(session, TOKEN_AT, "board.select")  # again: takes it away
+    assert session.state()["target_token"] is None and session.state()["distance"] is None
+
+    # The ring marks the other token when its rim is in reach, and the bases too.
+    for n, inside in ((1, []), (int(np.ceil(gap / measure.MM_PER_INCH)), [0])):
+        session.dispatch(f"ring.{n}")
+        assert session.step(frame).state["in_ring_tokens"] == inside
+
+    # A selected base: a right click on a token measures to it, a base after it replaces it.
+    found = session._found()
+    nob = min(range(len(found)), key=lambda i: np.linalg.norm(found[i].center_mm - GAME["Nob"][0]))
+    click_base(session, session.state(), nob)
+    click_mm(session, SECOND_TOKEN_AT, "board.select")
+    s = session.step(frame).state
+    c = found[nob]
+    assert s["selected"] == nob and s["target_token"] == 1 and s["target"] is None
+    assert s["distance"]["mm"] == pytest.approx(measure.rim_gap(c.center_mm, c.diameter_mm, b.center_mm, b.diameter_mm)[0], abs=1e-3)
+    session.dispatch("ring.6")
+    s = session.step(frame).state
+    assert s["in_ring_tokens"] == [k for k, t in enumerate((a, b)) if measure.rim_gap(c.center_mm, c.diameter_mm, t.center_mm, t.diameter_mm)[0] <= 6 * measure.MM_PER_INCH]
+    other = next(i for i in range(len(found)) if i != nob)
+    click_base(session, s, other, "board.select")
+    s = session.state()
+    assert s["target"] == other and s["target_token"] is None
+    session.dispatch("measure.move")  # the movement of a base has no second point
+    assert session.state()["target_token"] is None and session.state()["target"] is None
+
+
+def test_right_click_on_a_token_with_nothing_selected_selects_it(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg)
+    session, _ = bases_snapshot(tmp_path, cfg, frame)
+    locate_token(session, frame, TOKEN_AT)
+    session.dispatch("base.deselect")
+    click_mm(session, TOKEN_AT, "board.select")
+    s = session.state()
+    assert s["selected_token"]["index"] == 0 and s["target_token"] is None
+
+
+def test_selected_token_has_the_selected_colour_and_others_the_token_colour(tmp_path):
+    cfg = ident_cfg()
+    frame = token_board(cfg, tokens=((TOKEN_AT, 220), (SECOND_TOKEN_AT, 20)))
+    session, _ = bases_snapshot(tmp_path, cfg, frame)
+    locate_token(session, frame, TOKEN_AT)
+    locate_token(session, frame, SECOND_TOKEN_AT)  # selected
+    img = session.step(frame).image
+
+    def rim(at):
+        p = np.rint(np.asarray(session._to_px(np.array([[at[0] + 10.0, at[1]]])), float).reshape(2) * session.win.scale).astype(int)
+        return img[p[1] - 2 : p[1] + 3, p[0] - 2 : p[0] + 3]
+
+    assert near_color(rim(SECOND_TOKEN_AT), colors.SELECTED_COLOR).any() and not near_color(rim(SECOND_TOKEN_AT), colors.TOKEN_COLOR).any()
+    assert near_color(rim(TOKEN_AT), colors.TOKEN_COLOR).any()

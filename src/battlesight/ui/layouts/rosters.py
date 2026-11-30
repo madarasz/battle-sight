@@ -11,7 +11,8 @@ at the bottom), Inspector and Reference. The inspector shows the selected operat
 or the selected hatchway or breach point (open or closed). While "Shoot at" is
 on, the right side of the inspector shows the board under the pointer and the name of the shooter
 (the crop of the selected operative stays), a left click locks the shot ("Unlock" frees it), and OBSCURED and IN COVER show
-what the terrain in the targeting lines gives. While "Locate operative" or "Locate terrain" waits for a click, it shows what to click and
+what the terrain in the targeting lines gives. A selected token shows its image,
+the ring slider and the distance to a right-clicked base. While "Locate operative", "Locate terrain" or "Locate token" waits for a click, it shows what to click and
 the board under the pointer; the base that this finds opens with its name
 list. While the name list is open, it takes the place of the wounds, ring
 and distance. Each team list shows the operatives of one team, their wounds and
@@ -29,7 +30,7 @@ from PySide6.QtWidgets import QAbstractButton, QCheckBox, QComboBox, QGridLayout
 
 from ...live import ACTIONS, Action, shown_view
 from ...colors import MESSAGE_NONE_COLOR, MODE_LIVE_COLOR, MODE_MINIMAP_COLOR, MODE_SNAPSHOT_COLOR, SHOT_IN_COVER_COLOR, SHOT_OBSCURED_COLOR
-from ..parts import CandidateList, CopyList, GameControl, LightControl, MapPicker, OpeningControl, RingSlider, ScoreCounter, TeamRoster, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, model_text, show_action_state
+from ..parts import CandidateList, CopyList, GameControl, LightControl, MapPicker, OpeningControl, RingSlider, ScoreCounter, TeamRoster, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, show_action_state, token_title
 
 if TYPE_CHECKING:
     from . import Shell
@@ -69,7 +70,7 @@ def roster_operative_title(state: dict[str, Any]) -> str:
     return f"{team} - {name}" + ("" if size is None else f" ({size:g}mm)")
 
 
-MEASURE_HINT = "Right click a second base to measure to."
+MEASURE_HINT = "Right click a base or a token to measure to."
 SHOOT_HINT = "Point at the shooter, click to lock the shot. Push Cancel or Esc to stop."
 
 
@@ -87,7 +88,7 @@ def shooter_text(state: dict[str, Any]) -> str:
 
 
 def inspector_page(state: dict[str, Any]) -> str:
-    if state["adding"] or state["locating_light"]:
+    if locating(state):
         return "adding"
     if state["selected"] is not None:
         return "operative"
@@ -95,6 +96,8 @@ def inspector_page(state: dict[str, Any]) -> str:
         return "roster_operative"
     if state["selected_light"] is not None:
         return "light"
+    if state["selected_token"] is not None:
+        return "token"
     return "opening" if state["selected_opening"] is not None else "empty"
 
 
@@ -231,6 +234,9 @@ class RostersLayout:
         self.locate_terrain = self._control("light.locate_at")
         self.locate_terrain.setToolTip("Click a light terrain piece on the video: the app finds which piece it is")
         column.addWidget(self.locate_terrain)
+        self.locate_token = self._control("token.locate")
+        self.locate_token.setToolTip("Click a token on the video: the app finds it, and measures from it like from an operative")
+        column.addWidget(self.locate_token)
         column.addStretch(1)
         self.debug_toggle = _no_focus(QCheckBox("Debug"))
         self.debug_toggle.setToolTip("Debug values in the status bar")
@@ -272,6 +278,9 @@ class RostersLayout:
         self.shoot = _no_focus(QPushButton("Shoot at"))  # "Cancel" while it is on
         self.shoot.clicked.connect(lambda: self.shell.dispatch("measure.shoot"))
         header.addWidget(self.shoot, 0)
+        self.remove_token = self._control("token.remove")
+        self.remove_token.setToolTip("Take this token off the board")
+        header.addWidget(self.remove_token, 0)
         self.header = header  # "Remove ID" of a light terrain piece goes here too
         header.addStretch(1)
         self.close = _no_focus(QToolButton())
@@ -281,7 +290,7 @@ class RostersLayout:
         header.addWidget(self.close, 0, Qt.AlignmentFlag.AlignTop)
         column.addLayout(header)
         self.stack = QStackedWidget()
-        for name, make in (("empty", self._empty_page), ("adding", self._adding_page), ("operative", self._operative_page), ("roster_operative", self._roster_operative_page), ("opening", self._opening_page), ("light", self._light_page)):
+        for name, make in (("empty", self._empty_page), ("adding", self._adding_page), ("operative", self._operative_page), ("roster_operative", self._roster_operative_page), ("opening", self._opening_page), ("light", self._light_page), ("token", self._token_page)):
             self.pages[name] = page = QWidget()
             make(page)
             self.stack.addWidget(page)
@@ -290,7 +299,7 @@ class RostersLayout:
 
     def _empty_page(self, page: QWidget) -> None:
         column = QVBoxLayout(page)
-        hint = QLabel("Click an operative or a hatchway on the board, or an operative in a team list.")
+        hint = QLabel("Click an operative, a token or a hatchway on the board, or an operative in a team list.")
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {MESSAGE_NONE_COLOR}")
         column.addWidget(hint)
@@ -447,6 +456,23 @@ class RostersLayout:
         column.addWidget(self.light)
         column.addStretch(1)
 
+    def _token_page(self, page: QWidget) -> None:
+        """A selected token: its image, the ring slider and the distance to a right-clicked base."""
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.token_crop = VideoWidget()
+        self.token_crop.setMinimumSize(80, 80)
+        self.token_crop.setFixedSize(CROP_SIZE, CROP_SIZE)
+        row.addWidget(self.token_crop, 0, Qt.AlignmentFlag.AlignTop)
+        column = QVBoxLayout()
+        column.setSpacing(2)
+        self.token_ring = RingSlider(self.shell.dispatch)
+        column.addWidget(self.token_ring)
+        self.token_distance = QLabel()
+        column.addWidget(self.token_distance)
+        column.addStretch(1)
+        row.addLayout(column, 1)
+
     # --- state ---------------------------------------------------------------------
 
     def on_state(self, state: dict[str, Any]) -> None:
@@ -466,7 +492,8 @@ class RostersLayout:
     def _show_inspector(self, state: dict[str, Any]) -> None:
         page = inspector_page(state)
         self.stack.setCurrentWidget(self.pages[page])
-        self.close.setVisible(page in ("operative", "roster_operative", "opening", "light"))
+        self.close.setVisible(page in ("operative", "roster_operative", "opening", "light", "token"))
+        self.remove_token.setVisible(page == "token")
         self.change.setVisible(page == "operative")
         copies_shown = page == "operative" and bool(state["copy_choices"])
         self.change_id.setVisible(copies_shown)
@@ -502,6 +529,14 @@ class RostersLayout:
         elif page == "light":
             self.title.setText(light_title(state))
             self.light.show_state(state, self.shell.selected_crop())
+        elif page == "token":
+            self.title.setText(token_title(state))
+            crop = self.shell.selected_crop()
+            self.token_crop.setVisible(crop is not None)
+            self.token_crop.set_image(crop)
+            self.token_ring.show_state(state)
+            distance = state["distance"]
+            self.token_distance.setText(MEASURE_HINT if distance is None else distance_label(distance))
         else:
             self.title.setText(operative_title(state))
             crop = self.shell.selected_crop()

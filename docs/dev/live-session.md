@@ -11,7 +11,7 @@ Modules: `live.py`, `measure.py`, `score.py`. Tests: `tests/test_live.py`, `test
 - A new live feature is an entry in `live.ACTIONS` with a handler in `LiveSession`.
 - `Action.radio`, `live.shown_view`: radio group `view.live` / `view.snapshot` / `view.minimap`.
 - Model preload: `cmd_live` calls `LiveSession.start_preload()`. It loads the identification model (`ident.make_embedder(...).load`) on a daemon thread of its own, the only thread besides the session thread; the two share only `_preload` (one dict, replaced in one assignment). State keys: `model_ready` (false while it loads) and `progress` (`{text, done, total}`, text `PRELOAD_TEXT`, else `null`). `snapshot.name` and `base.add` are disabled while it loads, and their handlers refuse with a notice (a key works also when the button is off). A failed load is a notice (`model not loaded: ...`) on the next `step`; the first identification then loads the model as before. A loaded model (also `color-hist`) starts no thread. Tests replace `start_preload` with a no-op (`tests/conftest.py`, `REAL_PRELOAD` for the preload tests).
-- Long actions (`_task(text)`, a context manager): `busy` while they run, state `progress` = `{text, done, total}` with one text per action (`TASK_TEXT`), `on_busy` gets a frame at the start, `on_progress` gets the progress at each step (the worker thread runs the action, so no frame goes out until the end). Steps: `snapshot.name` / `snapshot.bases` = the gallery load (first time), each pipeline stage (`Pipeline.analyze(progress=...)`), the name session; `base.add` click = the base search, its name; `light.locate` = one per layout piece; `light.locate_at` and `light.locate_here` = one per piece file (`lightfit.locate_at(progress=...)`). A long action has priority over the preload in `progress`.
+- Long actions (`_task(text)`, a context manager): `busy` while they run, state `progress` = `{text, done, total}` with one text per action (`TASK_TEXT`), `on_busy` gets a frame at the start, `on_progress` gets the progress at each step (the worker thread runs the action, so no frame goes out until the end). Steps: `snapshot.name` / `snapshot.bases` = the gallery load (first time), each pipeline stage (`Pipeline.analyze(progress=...)`), the name session; `base.add` click = the base search, its name; `token.locate` click = the token search; `light.locate` = one per layout piece; `light.locate_at` and `light.locate_here` = one per piece file (`lightfit.locate_at(progress=...)`). A long action has priority over the preload in `progress`.
 - Do not name an action `ring.*` unless it is a ring size (`ui/parts.ring_controls` takes all of them).
 
 ## Snapshot and views
@@ -33,6 +33,16 @@ Pure geometry in board mm, no window: `ring_radius_mm`, `rim_gap` (distance and 
 - A new selection clears the ring and the target.
 - Without movement, the other bases with the rim within the ring distance (around the walls when on) get a yellow rim circle (`LiveSession._in_ring`, `state["in_ring"]`).
 - `base.add` is "Locate operative" in the UI: the next left click searches a missed base near it (`pipeline.find_base_near`), `Esc` stops it; while it waits, `LiveFrame.crop` is the board under the pointer.
+
+## Tokens (priority 7)
+
+- `token.locate` ("Locate token") sets `locating_token`: the next left click searches a 20 mm token near it (`pipeline.find_token_near`, `circles.CircleParams.any_polarity`: a light or a dark face; the empty-board reference is optional and searched first), `Esc` stops it, a click with no token keeps it on. No snapshot needed. While it waits, `LiveFrame.crop` is the board under the pointer.
+- `LiveSession.tokens` (centres mm, saved) keep the found tokens until `token.remove`; `selected_token` (saved) is one of them. A left click on a token selects it.
+- A selected token measures like a selected base: `_source(found)` is the selected base or token for the ring, `_in_ring` and `distance`. `_moving()` keeps the movement measurement for bases only.
+- The second point of a distance is a base (`target`) or a token (`target_token`, saved): a right click on a base or a token, with a selected base or token (`_target_circle`). A right click on a token with nothing selected selects it.
+- The ring marks the bases (`in_ring`) and the tokens (`in_ring_tokens`) with the rim in reach (`_in_ring_both`, one cache).
+- Drawn with `TOKEN_COLOR` at the width of a base outline (`draw_circle_mm(heavy=False)`); the selected token with the heavy `SELECTED_COLOR` circle of a selected base. `LiveFrame.crop` of a selected token: `_board_crop` (shared with the light terrain piece image).
+- Config `[tokens]`: `docs/cli.md`, "Base detection".
 
 ## Teams, rosters, copies
 

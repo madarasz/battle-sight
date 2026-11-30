@@ -1,7 +1,8 @@
 """Layout `inspector`: the video and a panel that follows the state.
 
 The top part (map choice and view toggles) stays. Below it one page shows: live,
-snapshot, selected base (with its wounds), or selected hatchway or breach point. The name fix is a list in the panel, with the crop
+snapshot, selected base (with its wounds), selected token (image, rings,
+distance), or selected hatchway or breach point. The name fix is a list in the panel, with the crop
 of the base and the scores, so the shell popup is off here.
 """
 
@@ -13,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QStackedWidget, QToolButton, QVBoxLayout, QWidget
 
 from ...live import ACTIONS, Action
-from ..parts import CandidateList, CopyList, DebugView, LightControl, MapPicker, OpeningControl, OperativeList, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, model_text, panel_side, ring_controls, show_action_state
+from ..parts import CandidateList, CopyList, DebugView, LightControl, MapPicker, OpeningControl, OperativeList, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, panel_side, ring_controls, show_action_state, token_title
 
 if TYPE_CHECKING:
     from . import Shell
@@ -26,7 +27,7 @@ OPENING_NAMES = {"hatchway": "Hatchway", "breach": "Breach point"}
 
 def page_for(state: dict[str, Any]) -> str:
     """The base page also in the live video: the bases of the last snapshot stay there."""
-    if state["adding"] or state["locating_light"]:
+    if locating(state):
         return "adding"
     if state["selected"] is not None:
         return "selected"
@@ -34,6 +35,8 @@ def page_for(state: dict[str, Any]) -> str:
         return "opening"
     if state["selected_light"] is not None:
         return "light"
+    if state["selected_token"] is not None:
+        return "token"
     return "live" if state["mode"] == "live" else "snapshot"
 
 
@@ -79,7 +82,7 @@ class InspectorLayout:
         column.addLayout(modes)
         self._add_controls(modes, "view.live", "view.snapshot", "view.minimap")
         self.stack = QStackedWidget()
-        for name, make in (("live", self._live_page), ("snapshot", self._snapshot_page), ("adding", self._adding_page), ("selected", self._selected_page), ("opening", self._opening_page), ("light", self._light_page)):
+        for name, make in (("live", self._live_page), ("snapshot", self._snapshot_page), ("adding", self._adding_page), ("selected", self._selected_page), ("opening", self._opening_page), ("light", self._light_page), ("token", self._token_page)):
             self.pages[name] = page = QWidget()
             make(QVBoxLayout(page))
             self.stack.addWidget(page)
@@ -104,7 +107,7 @@ class InspectorLayout:
             self.controls.append((action, control))
 
     def _live_page(self, column: QVBoxLayout) -> None:
-        self._add_controls(column, "snapshot.name")
+        self._add_controls(column, "snapshot.name", "token.locate")
         self.reference_label = QLabel()
         column.addWidget(self.reference_label)
         self._add_controls(column, "reference.take", "reference.clear", "frame.save", "state.save")
@@ -115,7 +118,7 @@ class InspectorLayout:
         column.addWidget(self.summary)
         self.operatives = OperativeList(self.shell.dispatch)
         column.addWidget(self.operatives, 1)
-        self._add_controls(column, "base.add", "names.accept", "names.undo", "snapshot.name", "frame.save")
+        self._add_controls(column, "base.add", "token.locate", "names.accept", "names.undo", "snapshot.name", "frame.save")
 
     def _adding_page(self, column: QVBoxLayout) -> None:
         self.aim_title = QLabel()
@@ -181,6 +184,22 @@ class InspectorLayout:
         self._add_controls(column, "base.deselect")
         column.addStretch(1)
 
+    def _token_page(self, column: QVBoxLayout) -> None:
+        self.token_title = QLabel()
+        column.addWidget(self.token_title)
+        self.token_crop = VideoWidget()
+        self.token_crop.setMinimumSize(100, 100)
+        self.token_crop.setFixedHeight(CROP_HEIGHT)
+        column.addWidget(self.token_crop)
+        grid, rings = ring_controls(self.shell.dispatch)
+        column.addWidget(grid)
+        self.controls.extend(rings)
+        self.token_distance = QLabel()
+        self.token_distance.setWordWrap(True)
+        column.addWidget(self.token_distance)
+        self._add_controls(column, "token.remove", "base.deselect")
+        column.addStretch(1)
+
     def on_state(self, state: dict[str, Any]) -> None:
         for action, control in self.controls:
             show_action_state(control, action, state)
@@ -204,6 +223,13 @@ class InspectorLayout:
         elif page == "light":
             self.light_title.setText(light_title(state))
             self.light.show_state(state, self.shell.selected_crop())
+        elif page == "token":
+            self.token_title.setText(token_title(state))
+            crop = self.shell.selected_crop()
+            self.token_crop.setVisible(crop is not None)
+            self.token_crop.set_image(crop)
+            distance = state["distance"]
+            self.token_distance.setText("Right click a base or a token to measure to." if distance is None else distance_label(distance))
         else:
             base = state["bases"][state["selected"]]
             self.base_title.setText(f"{base['diameter_mm']:g} mm base")
@@ -212,7 +238,7 @@ class InspectorLayout:
             self.crop.set_image(crop)
             self.wounds.show_state(state)
             distance = state["distance"]
-            self.distance.setText("Right click a second base to measure to." if distance is None else distance_label(distance))
+            self.distance.setText("Right click a base or a token to measure to." if distance is None else distance_label(distance))
             self.distance.setVisible(not state["movement"])
             self.candidates.show_state(state)
             self.copies.show_state(state)

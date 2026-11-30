@@ -62,6 +62,13 @@ class BoardConfig:
     bases_relaxed_min_contrast: float = 6.0
     bases_relaxed_rim_ratio: float = 0.9
     bases_relaxed_max_found: int = 5
+    # Tokens ("Locate token", live app): round, one size, found near a click,
+    # a light or a dark face (`circles.CircleParams.any_polarity`).
+    tokens_diameter_mm: float = 20.0
+    tokens_search_mm: float = 15.0  # the token centre must lie this near to the click
+    tokens_min_coverage: float = 0.5  # part of the token edge that must be visible (a token is flat: little is hidden)
+    tokens_min_contrast: float = 12.0  # brightness step (Lab L) from the token edge to the board
+    tokens_min_arc: float = 0.3  # longest unbroken part of the token edge (0..1); board print gives short pieces only
     # Operative identity (ident.py): crop around each base, DINOv2 embedding,
     # nearest operatives in the enrolled gallery.
     ident_model: str = "facebook/dinov2-small"
@@ -130,7 +137,7 @@ class BoardConfig:
         board, tags, drift = raw["board"], raw["tags"], raw.get("drift", {})
         grid, rect, bases = raw.get("grid", {}), raw.get("rectify", {}), raw.get("bases", {})
         ident, terrain, copies = raw.get("ident", {}), raw.get("terrain", {}), raw.get("copies", {})
-        light, models = raw.get("light", {}), raw.get("models", {})
+        light, models, tokens = raw.get("light", {}), raw.get("models", {}), raw.get("tokens", {})
         terrain = {**raw.get("markers", {}), **terrain}
         d = {f.name: f.default for f in dataclasses.fields(cls)}  # a key that the file leaves out gets the default above
         sections = grid.get("sections")
@@ -171,6 +178,7 @@ class BoardConfig:
             bases_diameters_mm=tuple(sorted(diameters)),
             **table("rectify", rect),
             **table("bases", bases, skip=("bases_diameters_mm",)),
+            **table("tokens", tokens),
             **table("ident", ident),
             **table("copies", copies),
             **table("models", models),
@@ -301,7 +309,7 @@ def _check_keys(raw: dict, cls) -> None:
         raise ValueError("[camera] moved from the board config to data/camera.toml (focal_35mm, lens calibration)")
     names = [f.name for f in dataclasses.fields(cls)]
     tables = dict(_TABLE_KEYS)
-    for prefix in ("rectify", "bases", "ident", "copies", "models", "light", "terrain"):
+    for prefix in ("rectify", "bases", "tokens", "ident", "copies", "models", "light", "terrain"):
         tables[prefix] = {n[len(prefix) + 1 :] for n in names if n.startswith(prefix + "_")}
     tables["rectify"] |= {"max_reproj_mm"}
     for table, values in raw.items():

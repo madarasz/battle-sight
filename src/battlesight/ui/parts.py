@@ -29,7 +29,7 @@ from ..colors import (
 from ..live import ACTIONS, MAX_RING_IN, Action, ZoomView
 from ..score import CATEGORIES, CATEGORY_NAMES, KILL_GRADE_MAX, PRIMARIES, SKULLS_PER_TP, TURNING_POINTS
 
-ACTION_GROUPS = {"wounds": "Game", "score": "Game", "operative": "Snapshot", "opening": "Game", "light": "Snapshot", "team": "View", "map": "View", "snapshot": "Snapshot", "base": "Snapshot", "names": "Snapshot", "frame": "Snapshot", "ring": "Measure", "measure": "Measure", "view": "View", "reference": "Reference", "state": "Reference", "app": "Help"}
+ACTION_GROUPS = {"wounds": "Game", "score": "Game", "operative": "Snapshot", "opening": "Game", "light": "Snapshot", "token": "Measure", "team": "View", "map": "View", "snapshot": "Snapshot", "base": "Snapshot", "names": "Snapshot", "frame": "Snapshot", "ring": "Measure", "measure": "Measure", "view": "View", "reference": "Reference", "state": "Reference", "app": "Help"}
 RING_COLUMNS = 5
 COLORS = {"none": MESSAGE_NONE_COLOR, "ok": MESSAGE_OK_COLOR, "done": MESSAGE_OK_COLOR, "warn": MESSAGE_WARN_COLOR, "hint": MESSAGE_WARN_COLOR, "error": MESSAGE_ERROR_COLOR, "info": MESSAGE_INFO_COLOR}  # message level -> Qt colour
 DRIFT_LEVEL = {"OK": "ok", "NO_REFERENCE": "warn", "MOVED": "warn", "CARD_MOVED": "error", "LOST": "error"}
@@ -673,7 +673,7 @@ class VideoWidget(QWidget):
 
 
 class RingSlider(QWidget):
-    """A slider from 0 (no ring) to 12 inches for the selected base. A move of
+    """A slider from 0 (no ring) to 12 inches for the selected base or token. A move of
     the user sends `ring.N` or `ring.clear`; the state moves it back."""
 
     def __init__(self, dispatch: Callable[..., Any], parent: QWidget | None = None):
@@ -709,7 +709,7 @@ class RingSlider(QWidget):
 
     def show_state(self, state: dict[str, Any]) -> None:
         inches = state["ring_in"] or 0
-        self.setEnabled(state["selected"] is not None)
+        self.setEnabled(state["selected"] is not None or state["selected_token"] is not None)
         if self.slider.value() != inches and not self.slider.isSliderDown():
             self.slider.blockSignals(True)
             self.slider.setValue(inches)
@@ -1053,12 +1053,22 @@ LIGHT_STATE = {
 AIM_TEXTS = {  # waiting for a click on the board: (title, hint) of the inspector page with the pointer crop
     "adding": ("Locate operative", "Click the centre of the base of the operative that was not identified. Push Esc to cancel."),
     "locating_light": ("Locate terrain", "Click the middle of the light terrain piece. Push Esc to cancel."),
+    "locating_token": ("Locate token", "Click the middle of the token. Push Esc to cancel."),
 }
 
 
 def aim_texts(state: dict[str, Any]) -> tuple[str, str]:
-    """Title and hint of the pointer crop page: "Locate operative" or "Locate terrain"."""
-    return AIM_TEXTS["locating_light" if state["locating_light"] else "adding"]
+    """Title and hint of the pointer crop page: "Locate operative", "Locate terrain" or "Locate token"."""
+    return AIM_TEXTS["locating_light" if state["locating_light"] else "locating_token" if state["locating_token"] else "adding"]
+
+
+def locating(state: dict[str, Any]) -> bool:
+    """A "Locate ..." action waits for a click on the board: the inspector shows the board under the pointer."""
+    return state["adding"] or state["locating_light"] or state["locating_token"]
+
+
+def token_title(state: dict[str, Any]) -> str:
+    return f"Token ({state['selected_token']['diameter_mm']:g}mm)"
 
 
 def light_title(state: dict[str, Any]) -> str:

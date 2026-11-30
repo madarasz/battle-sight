@@ -318,3 +318,85 @@ def test_set_roster_none_gives_all_sizes_again():
     assert not pipe.analyze(img).scratch["bases"]
     pipe.set_roster(None)
     assert len(pipe.analyze(img).scratch["bases"]) == 1
+
+
+# --- tokens ("Locate token") -----------------------------------------------------
+
+
+@pytest.mark.parametrize("gray", [220, 110, 20], ids=["light", "a_bit_lighter", "dark"])
+def test_token_found_near_the_click_with_any_face(gray):
+    """A 20 mm token with a face lighter or darker than the board (70) on a printed grid."""
+    from battlesight.pipeline import find_token_near
+
+    from .conftest import tomb_world_grid
+
+    g = tomb_world_grid()
+    img = top_down(g, print_grid=True, discs=(((200.0, 300.0), 20.0, gray),))
+    for at in ((200.0, 300.0), (207.0, 294.0), (191.0, 305.0)):
+        c = find_token_near(img, g, at)
+        assert c is not None and np.linalg.norm(c.center_mm - (200.0, 300.0)) < CENTER_TOL_MM and c.diameter_mm == 20.0
+    assert find_token_near(img, g, (200.0, 330.0)) is None  # the click is more than tokens.search_mm away
+    assert find_token_near(img, g, (120.0, 120.0)) is None  # empty printed board
+
+
+def test_token_with_a_thin_dark_ring_around_a_light_face():
+    """The step from the white face to the ring is stronger than the outline: the fit keeps the outline."""
+    from battlesight.pipeline import find_token_near
+
+    from .conftest import tomb_world_grid
+
+    g = tomb_world_grid()
+    img = top_down(g, print_grid=True, discs=(((200.0, 300.0), 20.0, 20), ((200.0, 300.0), 17.0, 240)))
+    c = find_token_near(img, g, (204.0, 302.0))
+    assert c is not None and np.linalg.norm(c.center_mm - (200.0, 300.0)) < CENTER_TOL_MM
+
+
+def test_token_search_skips_other_sizes_and_known_circles():
+    from battlesight.pipeline import find_token_near
+
+    from .conftest import tomb_world_grid
+
+    g = tomb_world_grid()
+    img = top_down(g, discs=(((200.0, 300.0), 40.0, 200), ((400.0, 300.0), 20.0, 200)), bases=(Base((300.0, 300.0), 32.0),))
+    assert find_token_near(img, g, (200.0, 300.0)) is None  # a 40 mm marker is no token
+    assert find_token_near(img, g, (300.0, 300.0)) is None  # a base
+    assert find_token_near(img, g, (400.0, 300.0)) is not None
+    assert find_token_near(img, g, (400.0, 300.0), others=[((400.0, 300.0), 20.0)]) is None  # known already
+
+
+def test_token_reference_first_searches_the_changed_area():
+    """A static printed disc of token size is on the empty board too: with the
+    reference the new token near it wins; without a token the search falls back."""
+    from battlesight.pipeline import find_token_near
+
+    from .conftest import tomb_world_grid
+
+    g = tomb_world_grid()
+    printed = ((200.0, 300.0), 20.0, 200)
+    empty = top_down(g, discs=(printed,))
+    game = top_down(g, discs=(printed, ((216.0, 300.0), 20.0, 150)))
+    c = find_token_near(game, g, (208.0, 300.0), reference=empty)
+    assert c is not None and np.linalg.norm(c.center_mm - (216.0, 300.0)) < CENTER_TOL_MM
+    assert find_token_near(game, g, (208.0, 300.0)) is not None  # without the reference: one of the two
+    assert find_token_near(empty, g, (200.0, 300.0), reference=empty) is not None  # nothing changed: the search without the reference
+
+
+def test_config_tokens_table(tmp_path: Path):
+    src = Path("data/settings.toml").read_text()
+    cfg = BoardConfig.load()
+    assert cfg.tokens_diameter_mm == 20.0 and cfg.tokens_search_mm > 0 and "[tokens]" in src
+    bad = tmp_path / "s.toml"
+    bad.write_text(src.replace("[tokens]\n", "[tokens]\nsize_mm = 3\n"))
+    with pytest.raises(ValueError, match="tokens"):
+        BoardConfig.load(bad)
+
+
+def test_longest_arc_wraps_around_the_circle():
+    ray = np.zeros(circles.N_RAYS, bool)
+    assert circles._longest_arc(ray) == 0.0 and circles._longest_arc(~ray) == 1.0
+    ray[:10] = ray[-20:] = True  # one arc across ray 0
+    ray[50:52] = True
+    assert circles._longest_arc(ray) == 30 / circles.N_RAYS
+    ray[:] = False
+    ray[::2] = True  # every second ray: board print, no long arc
+    assert circles._longest_arc(ray) == 1 / circles.N_RAYS

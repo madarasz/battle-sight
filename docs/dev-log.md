@@ -27,7 +27,7 @@ Optional:
 - 🚧 Progression reports: compare game states, show with arrows which operatives moved from where to where
 - 🚧 highlight only the intervening parts of the terrain while "Shoot at" measurements
 - 🚧 Operative states: injured, dead, borrowed, poisioned, etc.
-- 🚧 Tokens: handle tokens
+- ✅ Tokens: "Locate token" (20 mm, click near it), rings and distances from a token
 
 ⏳ Add support for more terrain types:
 - ✅ Gallowdark
