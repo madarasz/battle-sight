@@ -32,5 +32,7 @@ breach_long_mm = 31.0      # breach point on a 2-grid wall (none at this time)
 breach_short_mm = 31.0     # breach point on a 1-grid wall (C1); as thick as the wall
 breach_walls = ["C1"]      # wall keys with a breach point; an opening on another wall is a hatchway
 no_middle_pillar = []      # every A wall has a pillar at its middle
-# No light terrain at this time.
+teleporter_mm = 60.0       # teleporter pad diameter (the same pads as Tomb World)
+# No light terrain types at this time. A map gives each light terrain as a
+# bounding box: [[light]] with size_mm = [width, height] and no key.
 light_mm = {}

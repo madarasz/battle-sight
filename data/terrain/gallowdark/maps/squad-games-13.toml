@@ -1,0 +1,176 @@
+# Gallowdark layout "Squad Games+ #13". Recorded from a picture of the layout
+# (skill record-map).
+# key = wall label (A = 2 grid, B and C = 1 grid). opening = true: a white bar
+# is next to the wall (breach point on C1, hatchway on the others). Every A
+# wall has a pillar at its middle; opening_at names the half next to the bar.
+# Points: at = [col, row] = grid intersection (0..7, 0..6, steps of 0.5).
+# Light terrain (barrels, white circles): bounding box of the circles on the
+# card, no type yet (size_mm, no key).
+schema = 1
+name = "Squad Games+ #13"
+terrain = "Gallowdark"
+source = "Squad Games layout 13, picture"
+
+pillars = [
+    [2, 0],
+    [5, 0],
+    [2, 1],
+    [3, 1],
+    [4, 1],
+    [5, 1],
+    [6, 1],
+    [1, 2],
+    [2, 2],
+    [4, 2],
+    [5, 2],
+    [6, 2],
+    [1, 3],
+    [5, 3],
+    [6, 3],
+    [1, 4],
+    [2, 4],
+    [3, 4],
+    [4, 4],
+    [5, 4],
+    [6, 4],
+    [3, 5],
+    [6, 5],
+    [3, 6],
+    [6, 6],
+]
+wall_ends = []
+
+[[wall]]
+key = "A4"
+from = [2, 0]
+to = [2, 2]
+opening = true
+opening_at = [2, 0.5]   # the half next to the bar
+
+[[wall]]
+key = "A1"
+from = [2, 1]
+to = [4, 1]
+opening = false
+
+[[wall]]
+key = "B3"
+from = [5, 0]
+to = [5, 1]
+opening = true
+
+[[wall]]
+key = "C1"
+from = [4, 1]
+to = [4, 2]
+opening = true
+
+[[wall]]
+key = "B1"
+from = [4, 2]
+to = [5, 2]
+opening = false
+
+[[wall]]
+key = "C1"
+from = [1, 2]
+to = [2, 2]
+opening = true
+
+[[wall]]
+key = "A3"
+from = [1, 2]
+to = [1, 4]
+opening = true
+opening_at = [1, 3.5]   # the half next to the bar
+
+[[wall]]
+key = "B1"
+from = [5, 2]
+to = [5, 3]
+opening = false
+
+[[wall]]
+key = "C1"
+from = [5, 3]
+to = [5, 4]
+opening = true
+
+[[wall]]
+key = "A2"
+from = [1, 4]
+to = [3, 4]
+opening = false
+
+[[wall]]
+key = "C1"
+from = [3, 4]
+to = [4, 4]
+opening = true
+
+[[wall]]
+key = "A1"
+from = [4, 4]
+to = [6, 4]
+opening = false
+
+[[wall]]
+key = "A3"
+from = [3, 4]
+to = [3, 6]
+opening = true
+opening_at = [3, 4.5]   # the half next to the bar
+
+[[wall]]
+key = "A2"
+from = [6, 1]
+to = [6, 3]
+opening = false
+
+[[wall]]
+key = "A4"
+from = [6, 4]
+to = [6, 6]
+opening = true
+opening_at = [6, 5.5]   # the half next to the bar
+
+[[teleporter]]
+at = [2.5, 1.5]
+
+[[teleporter]]
+at = [5.5, 4.5]
+
+[[objective]]
+at = [3, 0.5]
+
+[[objective]]
+at = [3.5, 3]
+
+[[objective]]
+at = [4, 5.5]
+
+[[light]] # 7 barrels: x on col 2.5 (rule 1), y measured
+size_mm = [54, 69]
+at_mm = [254.5, 290]
+
+[[light]] # 4 barrels: left side on col 4, 400 + 17.5 (rule 2), y on row 2.5 (rule 1)
+size_mm = [35, 39]
+at_mm = [417.5, 254.5]
+
+[[light]] # 7 barrels: x on col 5 (rule 1), bottom on row 6, 594 - 34.5 (rule 2)
+size_mm = [54, 69]
+at_mm = [497, 559.5]
+
+[[light]] # 4 barrels: left side on col 1, 109 + 18.5 (rule 2), y on row 5.5 (rule 1)
+size_mm = [37, 37]
+at_mm = [127.5, 545.5]
+
+[[zone]]
+name = "orange"
+from = [0, 0]
+to = [1, 6]
+
+[[zone]]
+name = "blue"
+from = [6, 0]
+to = [7, 6]

@@ -1062,7 +1062,7 @@ def aim_texts(state: dict[str, Any]) -> tuple[str, str]:
 
 
 def light_title(state: dict[str, Any]) -> str:
-    return f"Light terrain {state['selected_light']['key']}"
+    return f"Light terrain {state['selected_light']['key']}".strip()  # no key: light terrain of no known type
 
 
 class LightControl(QWidget):

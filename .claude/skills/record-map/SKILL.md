@@ -102,7 +102,15 @@ grid section is 97 mm, so C2 is about 2/3 x 1/2 of a section.
 - Objective: orange circle. The dark circle around it is the 1 in control
   range, which the app draws.
 - Zones: blue = `"blue"`, orange = `"orange"`.
-- No light terrain and no teleporters.
+- Dark grey circle with `T`: `[[teleporter]]` (60 mm, as in Tomb World).
+  Some cards have none.
+- Light terrain: groups of white circles (barrels, for example 4 or 7
+  circles). The type has no light terrain keys yet, so give each group as a
+  bounding box: `[[light]]` with `size_mm = [width along x, height along y]`
+  and `at` or `at_mm` (centre of the box). No `key`, no `long`. Measure the
+  box around the outer circles, as for Tomb World light terrain, and round
+  to whole mm. Snap the centre with "Placement of objects". The map draws a
+  dark box with no label.
 - Ignore: hazard stripes (striped circles and bars) and other board art.
 
 ## Placement of objects
@@ -143,7 +151,8 @@ terrain, objective or teleporter overlaps another or a wall.
    marker is next to.
 3. List the pillars: all wall ends and junctions, plus the wall middles that
    the type section gives. Put a wall end in `wall_ends`, not in `pillars`.
-4. Light terrain, when the type has it: label, centre, long axis.
+4. Light terrain, when the type has it: label, centre, long axis (or, with
+   no label, the bounding box size and centre).
 5. Objectives and teleporters. Snap light terrain, objectives and
    teleporters with "Placement of objects" (rule 1, then 2, then 3).
 6. Deployment zones.

@@ -118,7 +118,8 @@ Gallowdark uses the same physical board as Tomb World: size, thickness, grid and
 | Walls with a breach point | A1, B2 | C1, at the wall middle |
 | Middle pillar | each A wall except A2 | each A wall |
 | Opening marker on the card | hexagon | white bar |
-| Light terrain, teleporters | yes | none at this time |
+| Light terrain | yes (C1..C5) | bounding boxes with no type (`size_mm`), types later |
+| Teleporters | yes, 60 mm | yes, 60 mm, optional |
 | Drop zones on the card | grey, orange | blue, orange |
 | Objectives | 40 mm, 1 in range | the same |
 

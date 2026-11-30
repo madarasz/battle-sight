@@ -286,11 +286,32 @@ def test_light_terrain_is_on_the_floor_and_does_not_block():
         ('key = "C1"\nat = [3, 3]\nlong = "z"', 'long must be "x" or "y"'),
         ('key = "C1"\nat = [0, 3]', "over the board edge"),
         ('key = "C1"\nat = [3, 3]\nturn = 90', "unknown keys turn"),
+        ('size_mm = [60]\nat = [3, 3]', "size_mm must be"),
+        ('size_mm = [60, 0]\nat = [3, 3]', "size_mm must be"),
+        ('size_mm = [60, 40]\nat = [3, 3]\nlong = "y"', "unknown keys long"),
+        ('size_mm = [200, 40]\nat = [0, 3]', "over the board edge"),
+        ('at = [3, 3]', "or give size_mm"),
     ],
 )
 def test_light_terrain_errors(entry, message):
     with pytest.raises(ter.MapError, match=message):
         parse(HEAD + "[[light]]\n" + entry + "\n")
+
+
+def test_light_terrain_of_no_type_is_a_bounding_box():
+    from battlesight import walls
+
+    cfg = terrain_grid()
+    m = parse(HEAD + '[[light]]\nsize_mm = [40, 70]\nat = [3, 3]\n[[light]]\nsize_mm = [50, 30]\nat_mm = [200, 300]\n', cfg)
+    assert [(i.key, i.long_axis) for i in m.light] == [("", "y"), ("", "x")]
+    shapes = ter.shapes(m, cfg)
+    tall, wide = by_kind(shapes, "light")
+    assert len(tall.points) == 4 and (size_along(tall, 0), size_along(tall, 1)) == pytest.approx((40.0, 70.0))
+    assert tall.center == pytest.approx(mm(3, 3)) and tall.name == ""
+    assert (size_along(wide, 0), size_along(wide, 1)) == pytest.approx((50.0, 30.0))
+    assert ter.light_rect(m.light[1], cfg, 5.0) == pytest.approx((170.0, 280.0, 230.0, 320.0))
+    assert by_kind(shapes, "light_key") == []  # no label to show
+    assert len(walls.obstacles(shapes)) == 0
 
 
 def test_light_terrain_may_touch_the_board_edge():

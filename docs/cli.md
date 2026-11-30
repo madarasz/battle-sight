@@ -1235,10 +1235,15 @@ to = [7, 1]                  # bottom-right; a side on an outer grid line goes t
 key = "C2"                   # light terrain label on the card, a key of [terrain] light_mm
 at = [5, 4]                  # centre; or at_mm = [x, y]
 long = "y"                   # board axis of the long side: "x" (default) or "y"
+
+[[light]]                    # light terrain of no known type (Gallowdark): a bounding box
+size_mm = [62, 48]           # width along x, height along y; no key, no long
+at_mm = [350, 120]
 ```
 
 Light terrain (`C1`..`C5`) is the footprint of the card symbol (rectangle,
-C1 an octagon), not the real outline of the piece. It is drawn only: it is
+C1 an octagon), not the real outline of the piece. Light terrain with
+`size_mm` and no `key` is a box with no label. It is drawn only: it is
 not in `walls.obstacles`, so it has no effect on measurement around walls or
 on movement.
 

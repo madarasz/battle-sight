@@ -55,9 +55,16 @@ class WallEnd:
 
 @dataclass(frozen=True)
 class Light:
-    key: str  # light terrain on the card: C1..C5
+    key: str  # light terrain on the card: C1..C5; "" = no type known (a bounding box, `box_mm`)
     at: tuple[float, float]  # board mm, centre of the footprint
     long_axis: str = "x"  # "x" or "y": the long side of the footprint is along this board axis
+    box_mm: tuple[float, float, float] | None = None  # no key: (long, short, 0) of the bounding box, in place of [terrain] light_mm
+
+    def size(self, cfg: BoardConfig) -> tuple[float, float, float]:
+        """(long, short, corner cut) in mm of the card footprint."""
+        size = self.box_mm if self.box_mm is not None else cfg.light_size(self.key)
+        assert size is not None
+        return size
 
     @property
     def angle_deg(self) -> float:
@@ -288,16 +295,26 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
         grid.where = f"{name}: light {k + 1}"
         if not isinstance(entry, dict):
             raise MapError(f"{grid.where}: must be a table")
-        key = entry.get("key")
-        size = cfg.light_size(key) if isinstance(key, str) else None
-        if size is None:
-            known_keys = ", ".join(k for k, *_ in cfg.terrain_light_mm)
-            raise MapError(f"{grid.where}: key must be a light terrain label of [terrain] light_mm ({known_keys}), not {key!r}")
-        grid.where = f"{name}: light {k + 1} ({key})"
-        extra = sorted(set(entry) - {"key", "at", "at_mm", "long"})
+        box = None
+        if "key" not in entry and "size_mm" in entry:  # light terrain of no known type: its bounding box
+            v = entry["size_mm"]
+            if not isinstance(v, list) or len(v) != 2 or not all(isinstance(x, int | float) and not isinstance(x, bool) and x > 0 for x in v):
+                raise MapError(f"{grid.where}: size_mm must be [width along x, height along y] in mm, not {v!r}")
+            key, box = "", (float(max(v)), float(min(v)), 0.0)
+            long_axis = "x" if v[0] >= v[1] else "y"
+            size = box
+            extra = sorted(set(entry) - {"size_mm", "at", "at_mm"})
+        else:
+            key = entry.get("key")
+            size = cfg.light_size(key) if isinstance(key, str) else None
+            if size is None:
+                known_keys = ", ".join(k for k, *_ in cfg.terrain_light_mm) or "none"
+                raise MapError(f"{grid.where}: key must be a light terrain label of [terrain] light_mm ({known_keys}), not {key!r}; or give size_mm = [width, height] and no key")
+            grid.where = f"{name}: light {k + 1} ({key})"
+            extra = sorted(set(entry) - {"key", "at", "at_mm", "long"})
+            long_axis = entry.get("long", "x")
         if extra:
             raise MapError(f"{grid.where}: unknown keys {', '.join(extra)}")
-        long_axis = entry.get("long", "x")
         if long_axis not in ("x", "y"):
             raise MapError(f"{grid.where}: long must be \"x\" or \"y\", not {long_axis!r}")
         at = grid.located(entry)
@@ -305,7 +322,7 @@ def parse_map(raw: dict[str, Any], cfg: BoardConfig, path: Path | None = None) -
         tol = LIGHT_EDGE_TOL_MM
         if at[0] - hx < -tol or at[1] - hy < -tol or at[0] + hx > cfg.width_mm + tol or at[1] + hy > cfg.height_mm + tol:
             raise MapError(f"{grid.where}: the footprint goes over the board edge")
-        light.append(Light(key, at, long_axis))
+        light.append(Light(key, at, long_axis, box))
 
     return TerrainMap(
         name=raw["name"].strip(),
@@ -522,8 +539,7 @@ def _light_half(size: tuple[float, float, float], long_axis: str) -> tuple[float
 
 def _light_outline(item: Light, cfg: BoardConfig) -> np.ndarray:
     """Rectangle (or octagon with a corner cut) of the card symbol, in board mm."""
-    size = cfg.light_size(item.key)
-    assert size is not None
+    size = item.size(cfg)
     hx, hy = _light_half(size, item.long_axis)
     c = size[2]
     x, y = item.at
@@ -536,8 +552,7 @@ def _light_outline(item: Light, cfg: BoardConfig) -> np.ndarray:
 
 def light_rect(item: Light, cfg: BoardConfig, margin_mm: float = 0.0) -> tuple[float, float, float, float]:
     """Rectangle x0, y0, x1, y1 of the card symbol of a light terrain item, grown by `margin_mm`."""
-    size = cfg.light_size(item.key)
-    assert size is not None
+    size = item.size(cfg)
     hx, hy = _light_half(size, item.long_axis)
     return item.at[0] - hx - margin_mm, item.at[1] - hy - margin_mm, item.at[0] + hx + margin_mm, item.at[1] + hy + margin_mm
 
@@ -597,7 +612,7 @@ def shapes(tmap: TerrainMap, cfg: BoardConfig, pieces: dict[str, Piece] | None =
         anchor = (c[0] + gap, c[1]) if vertical else (c[0], c[1] - gap)  # right of a vertical wall, above a horizontal one
         out.append(Shape("wall_key", np.array([anchor]), c, name=w.key, vertical=vertical))
     out += [Shape("teleporter_key", np.array([p]), p, name="T") for p in tmap.teleporters]
-    out += [Shape("light_key", np.array([at]), at, name=item.key) for item, at in zip(tmap.light, centres)]
+    out += [Shape("light_key", np.array([at]), at, name=item.key) for item, at in zip(tmap.light, centres) if item.key]  # no label for a box of no type
     return out
 
 

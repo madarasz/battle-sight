@@ -10,6 +10,8 @@ Design rule: walls and openings are not detected. Each layout is a map file, wri
 - `load_map` / `parse_map` check the file (`MapError`) and turn grid points `[col, row]` (0.5 steps) or `at_mm` into board mm.
 - Walls: each wall has its card `key` (letters and lengths in `[terrain] wall_keys`; 2-grid walls except `[terrain] no_middle_pillar` have a middle pillar) and `opening = true|false` (breach on `[terrain] breach_walls`, else hatchway); an opening sits at the centre between two pillars (`opening_at` picks the half of an A wall with a middle pillar).
 - Light terrain `[[light]]` (`C1`..`C5`, `at` / `at_mm`, `long = "x"|"y"`, sizes in `[terrain] light_mm`, card-symbol footprint) is drawn only: not in `walls.obstacles`, no effect on measurement or movement.
+- Light terrain of no known type (Gallowdark for now): `[[light]]` with `size_mm = [x, y]` and no `key` or `long`. `Light.key = ""`, `Light.box_mm` = (long, short, 0), long axis from the larger side; `Light.size(cfg)` gives the size for both kinds. Drawn as a box with no `light_key` label; no piece file can match it (the key is empty), so "Locate terrain" puts a found piece in `loose_light`.
+- Teleporters: `[terrain] teleporter_mm` of the type (both types: 60 mm).
 - `shapes` gives footprints with the `[terrain]` sizes of `terrain.toml` of the type; `overlay.draw_terrain` draws them.
 - Command `map` checks and draws files.
 
