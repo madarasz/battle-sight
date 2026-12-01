@@ -502,3 +502,13 @@ def test_underside_command_writes_a_piece_file(tmp_path, capsys):
     assert tool.main([*save, "--length", "60", "--width", "40"]) == 2
     assert tool.main(["simplify", str(points), "--length", "60", "--out", str(points)]) == 2
     assert tool.main(["view", str(tmp_path / "none.png"), "--out", str(tmp_path / "v.png")]) == 2
+
+
+@pytest.mark.parametrize("at", [(-200.0, 300.0), (300.0, -200.0), (-200.0, -200.0)])
+def test_draw_terrain_key_outside_the_image_draws_nothing(at):
+    """A key outside a zoomed view has no dark box: a negative slice end must
+    not wrap to the far edge of the image (a dark bar on the video)."""
+    img = np.full((400, 600, 3), 200, np.uint8)
+    key = ter.Shape("wall_key", np.array([at]), name="A1", vertical=True)
+    draw_terrain(img, [key], lambda p: np.asarray(p, float))
+    assert (img == 200).all()

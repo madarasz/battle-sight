@@ -572,7 +572,10 @@ def draw_terrain(frame: np.ndarray, shapes, to_px) -> None:
             else:
                 org = (int(a[0]), int(a[1] + th / 2)) if sh.vertical else (int(a[0] - tw / 2), int(a[1]))
             pad = max(2, int(4 * s))
-            box = frame[max(0, org[1] - th - pad) : org[1] + pad, max(0, org[0] - pad) : org[0] + tw + pad]
+            # Clip both ends: a key outside a zoomed view has negative ends, and a negative slice end counts from the far edge.
+            y0, y1 = max(0, org[1] - th - pad), max(0, org[1] + pad)
+            x0, x1 = max(0, org[0] - pad), max(0, org[0] + tw + pad)
+            box = frame[y0:y1, x0:x1]
             box[:] = (box * 0.25).astype(frame.dtype)  # dark box under the text
             cv2.putText(frame, sh.name, org, cv2.FONT_HERSHEY_SIMPLEX, 0.8 * s, LABEL_TEXT_COLOR, thick, cv2.LINE_AA)
         elif sh.kind == "objective_range":
