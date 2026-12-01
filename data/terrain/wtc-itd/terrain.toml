@@ -29,7 +29,7 @@ breach_walls = []          # every opening is a hatchway
 no_middle_pillar = []      # every A wall has a pillar at its middle
 teleporter_mm = 60.0       # teleporter pad diameter
 # Light standalone terrain: [long side, short side] in mm. L1 often stands on an objective marker.
-light_mm = { L1 = [48.0, 18.0] }
+light_mm = { L1 = [48.0, 12.0] }
 # Heavy standalone terrain: [long side, short side] in mm. Card symbol: bounding box.
 heavy_mm = { C1 = [74.0, 35.0] }
 # Stubs out of a pillar face: [length from the pillar face, thickness] in mm.

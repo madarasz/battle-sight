@@ -30,8 +30,7 @@ Optional:
 - ✅ Tokens: "Locate token" (20 mm, click near it), rings and distances from a token
 
 ⏳ Add support for more terrain types:
-- ✅ Gallowdark
-- ✅ Gallowdark with narrative elements ⏳ light elements
+- ✅ Gallowdark with narrative elements (C1 generator and light ammo boxes cannot be identified)
 - 🚧 Volkus
 
 ✅ done · ⏳ next · 🚧 not started
