@@ -706,8 +706,8 @@ def test_layout_change_keeps_worker_snapshot_and_selection(window, monkeypatch):
     assert window.current_layout.name == "other" and window.video is not old_video
     assert window.worker is thread and thread.isRunning() and not window.camera.released
     assert window.video._image is not None  # shows the last frame at once
-    done = thread.done
-    wait_until(lambda: thread.done == done and window.state["mode"] == "snapshot" and window.state["selected"] == 1 and window.current_layout.controls["names.accept"][1].isEnabled())
+    # set_layout queued "view.layout": wait until the worker ran it (thread.done can still be one short here)
+    wait_until(lambda: thread.done == thread.sent and window.state["mode"] == "snapshot" and window.state["selected"] == 1 and window.current_layout.controls["names.accept"][1].isEnabled())
     wait_until(lambda: window.worker.session.ui_layout == "other")
     wait_until(lambda: thread.display_width == int(window.video.width() * window.video.devicePixelRatioF()))
 
