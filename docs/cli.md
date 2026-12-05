@@ -546,6 +546,8 @@ selected. `Esc` clears the selected base.
 | `g` | Grid on or off. |
 | `e` | Use the current frame as the empty-board reference and write it to `--reference`. The frame must pass `corners` and `rectify`, else the app keeps the old reference and says why. |
 | `c` | Clear the empty-board reference: single-frame detection. |
+| check box "Align reference" | `reference.align`: move the reference onto each snapshot before the comparison (`bases.align_reference`). No key. |
+| check box "Match light" | `reference.light`: give the reference the light of each snapshot (`bases.normalize_light`). No key. |
 | left click on a hatchway or breach point | Select it (no base under the click). |
 | `1` to `9` | Ring on the selected base: base radius + N in. |
 | `0` | Remove the ring. |
@@ -1010,7 +1012,8 @@ Fields of the `bases` stage:
 | `mode` | `reference` (an empty-board reference is set) or `single_frame`. |
 | `px_per_mm` | Scale of the top-down image for the circle fit (`bases.px_per_mm`). |
 | `diameters_mm` | The size classes of the search: the base sizes of the teams when they are known ("Base detection", known sizes), else the config values. |
-| `changed_fraction` | Reference mode: part of the board that differs from the reference. A value near 1 means other light or a moved camera: take the reference again. `null` in single-frame mode. |
+| `changed_fraction` | With a reference: part of the board that differs from the reference (after alignment and light match). A value near 1 means other light or a moved camera: take the reference again. `null` without a reference. |
+| `reference` | With a reference: `align` (`dx_mm`, `dy_mm` at the image centre, `angle_deg`, `ok`; `null` when off), `light` (median L change given to the reference; `null` when off), `stale` (reasons: `camera size ...`, `camera moved N mm`, `light changed +N`, `changed area N%`), `fallback` (true: more than `bases.stale_changed` changed, the search ran without the reference and `mode` is `single_frame`), `changed_fraction`. `null` without a reference. |
 | `bases` | Found bases, best rim coverage first. Each: `center_mm` (board mm), `center_px` (frame pixels), `diameter_mm` (size class), `fit_diameter_mm` (free circle fit before the class was chosen), `coverage` (0..1, part of the rim that supports the fit), `rms_mm` (fit residual), `contrast` (median Lab L step from the rim to the board). |
 
 Fields of the `ident` stage:
@@ -1112,7 +1115,23 @@ The stage warps the frame to a top-down image at `bases.px_per_mm` (default
 1. With a reference: Lab distance to the reference image (warped the same
    way from its own tags), blur, threshold `bases.diff_threshold`. Centres
    must lie near changed pixels, and `bases.min_foreground` of the base disc
-   must be changed.
+   must be changed. Before the comparison (`pipeline.prepare_reference`):
+   - "Align reference" (`bases.align_reference`): ECC, Euclidean motion,
+     coarse (0.5 px per mm) to fine (2 px per mm), board pixels only
+     (`circles.align_reference`). A move over `bases.align_max_mm` is not
+     used. The comparison then counts a colour as the same when it lies
+     between the lowest and highest reference value within
+     `bases.align_tolerance_mm` (`foreground_mask(tolerance_px=...)`): wall
+     edges that the camera sees from a new place do not count.
+   - "Match light" (`bases.normalize_light`): per Lab channel, the local
+     median of the frame minus that of the reference (window
+     `bases.light_window_mm`, cells of 4 mm) is added to the reference
+     (`circles.normalize_light`).
+   - Fallback: when more than `bases.stale_changed` of the board changed, the
+     reference adds false bases and hides nothing: the search runs again
+     without it (`reference.fallback`).
+   The ident stage takes its background crops from the same prepared
+   reference (`pipeline.used_reference`, scratch `reference_used`).
 2. Proposals: each strong edge pixel with a dark band inside (at 0.5 and
    1.0 mm) and lighter board outside (at 1.25 mm) votes for the centre one
    radius inward along its gradient, for each diameter. The peaks of the
@@ -1179,6 +1198,14 @@ measures them.
 | `diff_threshold` | `25.0` | Reference mode: Lab distance that counts as changed. |
 | `min_foreground` | `0.25` | Reference mode: changed part of the base disc. |
 | `reference_min_coverage` | `0.4` | `min_coverage` in reference mode with known base sizes. |
+| `align_reference` | `true` | Start value of the live switch "Align reference". |
+| `normalize_light` | `true` | Start value of the live switch "Match light". |
+| `align_max_mm` | `8.0` | Largest alignment move (with the turn at the image edge) that is used. |
+| `align_tolerance_mm` | `1.0` | With alignment: colour tolerance radius of the comparison. |
+| `light_window_mm` | `100.0` | Window of the local light match. |
+| `stale_move_mm` | `10.0` | Stale reference: camera centre moved this far since the reference. |
+| `stale_light` | `8.0` | Stale reference: board lightness (Lab L) changed this much. |
+| `stale_changed` | `0.15` | Stale reference: this part of the board changed; the search runs without the reference. |
 | `relaxed_min_coverage` | `0.3` | `enroll` second search: `min_coverage`. |
 | `relaxed_min_contrast` | `6.0` | `enroll` second search: `min_contrast`. |
 | `relaxed_rim_ratio` | `0.9` | `enroll` second search: `rim_ratio`. |

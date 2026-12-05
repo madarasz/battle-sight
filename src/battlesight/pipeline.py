@@ -181,7 +181,7 @@ class Pipeline:
         self.cfg = cfg
         self.camera = camera or CameraSettings()
         self.names = select_stages(until)
-        self.cache: dict[str, Any] = {}
+        self.cache: dict[str, Any] = {"reference_options": ReferenceOptions(cfg.bases_align_reference, cfg.bases_normalize_light)}
         if reference is not None:
             self.set_reference(reference)
         if gallery is not None:
@@ -213,12 +213,31 @@ class Pipeline:
         r = Pipeline(self.cfg, "rectify", self.camera).analyze(frame, source="reference")
         if not r.ok:
             raise ValueError(f"empty-board reference: {r.summary()}")
-        self.cache["bases_reference"] = bases_image(frame, r.scratch["view"], self.cfg)
+        view = r.scratch["view"]
+        self.cache["bases_reference"] = bases_image(frame, view, self.cfg)
+        self.cache["reference_info"] = ReferenceInfo((frame.shape[1], frame.shape[0]), np.asarray(view.camera_mm, float).copy(), board_light(frame, view, self.cfg))
         self.cache.pop("ident_memory", None)  # the masks come from the reference
 
     def clear_reference(self) -> None:
         self.cache.pop("bases_reference", None)
+        self.cache.pop("reference_info", None)
         self.cache.pop("ident_memory", None)
+
+    @property
+    def reference_info(self) -> ReferenceInfo | None:
+        return self.cache.get("reference_info")
+
+    @property
+    def reference_options(self) -> ReferenceOptions:
+        return self.cache["reference_options"]
+
+    def set_reference_options(self, align: bool | None = None, light: bool | None = None) -> None:
+        """Switch the alignment and the light match of the reference (None: keep)."""
+        old = self.reference_options
+        new = ReferenceOptions(old.align if align is None else align, old.light if light is None else light)
+        if new != old:
+            self.cache["reference_options"] = new
+            self.cache.pop("ident_memory", None)  # the masks come from the reference
 
     @property
     def has_reference(self) -> bool:
@@ -412,6 +431,84 @@ def bases_image(frame: np.ndarray, view: rect.BoardView, cfg: BoardConfig) -> np
     return rect.warp_board(frame, view, bases_config(cfg))
 
 
+# --- empty-board reference: alignment, light, stale check ----------------------
+
+LIGHT_SAMPLES = 32  # board points per side for `board_light`
+
+
+@dataclass(frozen=True)
+class ReferenceOptions:
+    """Live switches of the reference: `align` = move it onto each frame
+    (`circles.align_reference`), `light` = give it the light of each frame
+    (`circles.normalize_light`)."""
+
+    align: bool = True
+    light: bool = True
+
+
+@dataclass(frozen=True)
+class ReferenceInfo:
+    """What the reference frame was like: its size (w, h), the camera
+    centre (`BoardView.camera_mm`) and the board lightness (`board_light`)."""
+
+    size: tuple[int, int]
+    camera_mm: np.ndarray
+    light: float
+
+
+def board_light(frame: np.ndarray, view: rect.BoardView, cfg: BoardConfig) -> float:
+    """Median Lab L (0..255) of a grid of board points in the camera frame.
+    Fast enough for each live frame; the operatives are a small part of the points."""
+    t = (np.arange(LIGHT_SAMPLES) + 0.5) / LIGHT_SAMPLES
+    mm = np.stack(np.meshgrid(t * cfg.width_mm, t * cfg.height_mm), axis=-1).reshape(-1, 2)
+    px = np.rint(view.mm_to_px(mm)).astype(int)
+    h, w = frame.shape[:2]
+    ok = (px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)
+    if not ok.any():
+        return float("nan")
+    bgr = frame[px[ok, 1], px[ok, 0]].reshape(-1, 1, 3)
+    return float(np.median(cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)[:, 0, 0]))
+
+
+def stale_reasons(info: ReferenceInfo | None, frame: np.ndarray, view: rect.BoardView, cfg: BoardConfig) -> list[str]:
+    """Why the reference does not fit `frame` any more: another frame size,
+    a camera move of more than `bases.stale_move_mm`, a lightness change of
+    more than `bases.stale_light`. Empty: it still fits (or there is none)."""
+    if info is None:
+        return []
+    out = []
+    size = (frame.shape[1], frame.shape[0])
+    if size != tuple(info.size):
+        out.append(f"camera size {size[0]}x{size[1]}, reference {info.size[0]}x{info.size[1]}")
+    move = float(np.linalg.norm(np.asarray(view.camera_mm, float) - info.camera_mm))
+    if move > cfg.bases_stale_move_mm:
+        out.append(f"camera moved {move:.0f} mm")
+    light = board_light(frame, view, cfg) - info.light
+    if abs(light) > cfg.bases_stale_light:
+        out.append(f"light changed {light:+.0f}")
+    return out
+
+
+def prepare_reference(img: np.ndarray, reference: np.ndarray, cfg: BoardConfig, options: ReferenceOptions) -> tuple[np.ndarray, dict[str, Any]]:
+    """The bases image of the reference, made to fit the bases image `img`:
+    aligned, then given its light, as `options` say. Returns (image, JSON-safe data)."""
+    data: dict[str, Any] = {"align": None, "light": None}
+    if options.align:
+        reference, al = circles.align_reference(img, reference, cfg.bases_px_per_mm, cfg.bases_align_max_mm, _board_region(cfg, img.shape))
+        data["align"] = al.to_dict()
+    if options.light:
+        reference, dl = circles.normalize_light(img, reference, cfg.bases_px_per_mm, cfg.bases_light_window_mm)
+        data["light"] = round(dl, 1)
+    return reference, data
+
+
+def used_reference(scratch: dict[str, Any], cache: dict[str, Any]) -> np.ndarray | None:
+    """The reference bases image that the bases stage compared with (aligned,
+    light matched; None after a fallback to the search without it). The
+    reference of the cache when the stage did not run."""
+    return scratch["reference_used"] if "reference_used" in scratch else cache.get("bases_reference")
+
+
 def _board_region(cfg: BoardConfig, shape: tuple[int, ...]) -> np.ndarray:
     """Pixels of the bases image inside the board: where base centres can lie."""
     region = np.zeros(shape[:2], bool)
@@ -460,11 +557,13 @@ def detect_bases(
     search: BasesSearch | None = None,
     area: np.ndarray | None = None,
     sizes: Sequence[float] | None = None,
+    tolerance_px: int = 0,
 ) -> tuple[list[circles.Circle], np.ndarray | None]:
     """Bases in the bases image `img` (`bases_image`). `reference` is the
     bases image of the empty board, or None. `search` and `area` (bool mask of
     `search.area_px`) limit the search. `sizes` are the base sizes of the
-    teams on the board (the roster), None = not known. Returns (circles,
+    teams on the board (the roster), None = not known. `tolerance_px` goes
+    to `circles.foreground_mask`. Returns (circles,
     foreground mask or None). Raises ValueError when the reference has another
     size.
 
@@ -481,7 +580,7 @@ def detect_bases(
     if reference is not None:
         if reference.shape != img.shape:
             raise ValueError("empty-board reference has another size: set it again")
-        fg = circles.foreground_mask(img, reference, cfg.bases_diff_threshold)
+        fg = circles.foreground_mask(img, reference, cfg.bases_diff_threshold, tolerance_px)
     params = circles.CircleParams.from_config(cfg, BASES_MARGIN_MM)
     known = search.diameters_mm if search is not None and search.diameters_mm is not None else sizes
     if known:
@@ -607,11 +706,30 @@ def _bases(ctx: Context) -> StageResult:
         area = None if search is None or search.area_px is None else _search_area(search.area_px, view, cfg, img.shape)
         gallery: idt.Gallery | None = ctx.cache.get("gallery")
         roster = ctx.cache.get("roster") or (None if gallery is None else gallery.base_sizes())
-        found, fg = detect_bases(img, cfg, ref, search, area, roster)
+        ref_data = None
+        if ref is not None:
+            if ref.shape != img.shape:
+                raise ValueError("empty-board reference has another size: set it again")
+            options: ReferenceOptions = ctx.cache.get("reference_options", ReferenceOptions())
+            stale = stale_reasons(ctx.cache.get("reference_info"), ctx.frame, view, cfg)
+            ref, ref_data = prepare_reference(img, ref, cfg, options)
+            tol = int(round(cfg.bases_align_tolerance_mm * cfg.bases_px_per_mm)) if options.align else 0
+            found, fg = detect_bases(img, cfg, ref, search, area, roster, tol)
+            part = changed_fraction(fg, cfg)
+            ref_data.update(stale=stale, fallback=False, changed_fraction=part)
+            if part is not None and part > cfg.bases_stale_changed:
+                # Too much changed for operatives only: the reference hides nothing and adds false bases.
+                stale.append(f"changed area {part:.0%}")
+                ref_data["fallback"] = True
+                ref = None
+                found, _ = detect_bases(img, cfg, None, search, area, roster)
+        else:
+            found, fg = detect_bases(img, cfg, None, search, area, roster)
     except ValueError as exc:
         return StageResult(ok=False, message=str(exc))
     ctx.scratch["bases"] = found
     ctx.scratch["bases_image"] = img
+    ctx.scratch["reference_used"] = ref
     mode = "reference" if ref is not None else "single_frame"
     centers_px = view.mm_to_px(np.array([c.center_mm for c in found])) if found else np.zeros((0, 2))
     data = {
@@ -619,10 +737,13 @@ def _bases(ctx: Context) -> StageResult:
         "px_per_mm": cfg.bases_px_per_mm,
         "diameters_mm": list(search.diameters_mm if search is not None and search.diameters_mm is not None else roster or cfg.bases_diameters_mm),
         "changed_fraction": changed_fraction(fg, cfg),
+        "reference": ref_data,
         "bases": [{**c.to_dict(), "center_px": _round(p)} for c, p in zip(found, centers_px)],
     }
     sizes = ", ".join(f"{n}x{d:g}" for d, n in sorted(Counter(c.diameter_mm for c in found).items()))
     msg = f"{len(found)} bases" + (f" ({sizes} mm)" if found else "") + ("" if ref is not None else ", no reference")
+    if ref_data is not None and ref_data["stale"]:
+        msg += ", reference stale: " + "; ".join(ref_data["stale"]) + (" (not used)" if ref_data["fallback"] else "")
     return StageResult(ok=True, message=msg, data=data)
 
 
@@ -665,7 +786,7 @@ def _ident(ctx: Context) -> StageResult:
     found: list[circles.Circle] = ctx.scratch["bases"]
     crops = base_crops(ctx.scratch["bases_image"], found, ctx.cfg)
     ctx.scratch["base_crops"] = crops
-    ref = ctx.cache.get("bases_reference")
+    ref = used_reference(ctx.scratch, ctx.cache)
     ctx.scratch["base_backgrounds"] = [] if ref is None else base_crops(ref, found, ctx.cfg)
     if gallery is None:
         return StageResult(ok=True, message="no gallery", data={"teams": None, "bases": []})

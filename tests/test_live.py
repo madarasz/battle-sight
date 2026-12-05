@@ -3047,3 +3047,29 @@ def test_selected_token_has_the_selected_colour_and_others_the_token_colour(tmp_
 
     assert near_color(rim(SECOND_TOKEN_AT), colors.SELECTED_COLOR).any() and not near_color(rim(SECOND_TOKEN_AT), colors.TOKEN_COLOR).any()
     assert near_color(rim(TOKEN_AT), colors.TOKEN_COLOR).any()
+
+
+def test_reference_turns_stale_and_switches(tmp_path):
+    cfg = ident_cfg()
+    frame, _ = render_board(cfg)
+    session = make_session(tmp_path, cfg, frame)
+    settled(session, frame)
+    session.dispatch("reference.take")
+    s = session.state()
+    assert s["reference_stale"] == [] and s["reference_align"] is cfg.bases_align_reference and s["reference_light"] is cfg.bases_normalize_light
+
+    bright = cv2.convertScaleAbs(frame, alpha=1.0, beta=40)
+    session.step(bright)
+    assert session.state()["reference_stale"] == []  # one frame: a hand over the board
+    for _ in range(cfg.settle_frames + 1):
+        session.step(bright)
+    s = session.state()
+    assert any(r.startswith("light changed") for r in s["reference_stale"]) and s["notice"]["level"] == "error"
+
+    session.dispatch("reference.take")
+    assert session.state()["reference_stale"] == []
+
+    session.dispatch("reference.align")
+    session.dispatch("reference.light")
+    s = session.state()
+    assert s["reference_align"] is not cfg.bases_align_reference and s["reference_light"] is not cfg.bases_normalize_light

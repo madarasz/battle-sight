@@ -102,15 +102,102 @@ def lightness(img: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
 
 
-def foreground_mask(img: np.ndarray, reference: np.ndarray, threshold: float = 25.0) -> np.ndarray:
+def foreground_mask(img: np.ndarray, reference: np.ndarray, threshold: float = 25.0, tolerance_px: int = 0) -> np.ndarray:
     """Pixels that differ from the empty-board reference (bool, same size).
-    Distance in Lab after a small blur, so noise and small shifts do not count."""
+    Distance in Lab after a small blur, so noise and small shifts do not count.
+    With `tolerance_px` a pixel counts as the same when its colour lies
+    between the lowest and the highest reference value (per channel) within
+    that radius: a reference that is a little off (an edge of a wall that the
+    camera sees from a new place) does not count as changed."""
     a = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32), (0, 0), 2.0)
     b = cv2.GaussianBlur(cv2.cvtColor(reference, cv2.COLOR_BGR2LAB).astype(np.float32), (0, 0), 2.0)
-    d = np.linalg.norm(a - b, axis=2)
+    if tolerance_px > 0:
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tolerance_px + 1, 2 * tolerance_px + 1))
+        lo, hi = cv2.erode(b, k), cv2.dilate(b, k)
+        d = np.linalg.norm(np.maximum(lo - a, 0.0) + np.maximum(a - hi, 0.0), axis=2)
+    else:
+        d = np.linalg.norm(a - b, axis=2)
     fg = (d > threshold).astype(np.uint8)
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     return fg > 0
+
+
+ALIGN_STEPS_PX_PER_MM = (0.5, 2.0)  # coarse, then fine: the scales of the alignment search
+
+
+@dataclass(frozen=True)
+class Alignment:
+    """Result of `align_reference`: the move of the reference onto the
+    frame, in mm and degrees. `ok` False: no fit, or a move larger than the
+    limit; the reference stays as it was."""
+
+    dx_mm: float
+    dy_mm: float
+    angle_deg: float
+    ok: bool
+
+    def to_dict(self) -> dict:
+        return {"dx_mm": round(self.dx_mm, 2), "dy_mm": round(self.dy_mm, 2), "angle_deg": round(self.angle_deg, 3), "ok": self.ok}
+
+
+def align_reference(img: np.ndarray, reference: np.ndarray, px_per_mm: float, max_shift_mm: float, mask: np.ndarray | None = None) -> tuple[np.ndarray, Alignment]:
+    """The reference (same size as `img`) moved and turned onto `img`
+    (ECC, Euclidean motion, coarse to fine). `mask` (bool) limits the pixels
+    that count, for example to the board. The operatives in `img` are
+    outliers: they are a small part of the board. A move of more than
+    `max_shift_mm` is not trusted: the reference is returned unchanged."""
+    h, w = img.shape[:2]
+    gray_a = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray_b = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    warp = np.eye(2, 3, dtype=np.float32)  # in full-size pixels
+    criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-5)
+    for step in ALIGN_STEPS_PX_PER_MM:
+        s = min(1.0, step / px_per_mm)
+        a = cv2.resize(gray_a, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        b = cv2.resize(gray_b, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        m = None if mask is None else cv2.resize(mask.astype(np.uint8), (a.shape[1], a.shape[0]), interpolation=cv2.INTER_NEAREST)
+        small = warp.copy()
+        small[:, 2] *= s
+        try:
+            _, small = cv2.findTransformECC(a, b, small, cv2.MOTION_EUCLIDEAN, criteria, m, 5)
+        except cv2.error:
+            return reference, Alignment(0.0, 0.0, 0.0, False)
+        warp = small.copy()
+        warp[:, 2] /= s
+    # warp maps `img` pixels to reference pixels: the image centre of the
+    # reference lies at R^T (c - t) in `img`.
+    c = np.array([0.5 * w, 0.5 * h])
+    moved = warp[:, :2].T.astype(np.float64) @ (c - warp[:, 2])
+    dx, dy = (float(v) for v in (moved - c) / px_per_mm)
+    angle = -float(np.degrees(np.arctan2(warp[1, 0], warp[0, 0])))
+    # The turn moves the far edge of the image too: count it in the limit.
+    far = abs(np.radians(angle)) * 0.5 * float(np.hypot(w, h)) / px_per_mm
+    if not np.isfinite(dx + dy + angle) or np.hypot(dx, dy) + far > max_shift_mm:
+        return reference, Alignment(dx, dy, angle, False)
+    out = cv2.warpAffine(reference, warp, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    return out, Alignment(dx, dy, angle, True)
+
+
+LIGHT_CELL_MM = 4.0  # `normalize_light` works on cells of this size
+
+
+def normalize_light(img: np.ndarray, reference: np.ndarray, px_per_mm: float, window_mm: float) -> tuple[np.ndarray, float]:
+    """The reference with the light of `img`: per Lab channel, the local
+    median of `img` minus the local median of the reference (a window of
+    `window_mm`) is added to the reference. A median ignores the operatives,
+    because they cover a small part of each window. Returns (reference,
+    median L change)."""
+    h, w = img.shape[:2]
+    s = 1.0 / (LIGHT_CELL_MM * px_per_mm)
+    la = cv2.cvtColor(cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+    lb = cv2.cvtColor(cv2.resize(reference, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+    k = max(3, int(round(window_mm / LIGHT_CELL_MM)) | 1)
+    k = min(k, (min(la.shape[:2]) - 1) | 1)
+    off = cv2.medianBlur(la, k).astype(np.float32) - cv2.medianBlur(lb, k).astype(np.float32)
+    off = cv2.resize(off, (w, h), interpolation=cv2.INTER_LINEAR)
+    lab = cv2.cvtColor(reference, cv2.COLOR_BGR2LAB).astype(np.float32) + off
+    out = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_Lab2BGR)
+    return out, float(np.median(off[..., 0]))
 
 
 def _gradients(L: np.ndarray, px_per_mm: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

@@ -400,3 +400,81 @@ def test_longest_arc_wraps_around_the_circle():
     ray[:] = False
     ray[::2] = True  # every second ray: board print, no long arc
     assert circles._longest_arc(ray) == 1 / circles.N_RAYS
+
+
+# --- reference fixes: tolerance, alignment, light, stale check --------------------
+
+
+def _shift(img: np.ndarray, dx_px: float, dy_px: float) -> np.ndarray:
+    m = np.float32([[1, 0, dx_px], [0, 1, dy_px]])
+    return cv2.warpAffine(img, m, (img.shape[1], img.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+
+
+def _busy_reference(cfg):
+    walls = (((40.0, 200.0), (360.0, 206.0)), ((200.0, 20.0), (206.0, 180.0)))
+    return top_down(cfg, discs=(((100.0, 100.0), 40.0, 15),), walls=walls, print_grid=True)
+
+
+def test_foreground_tolerance_ignores_a_small_shift(cfg):
+    ref = _busy_reference(cfg)
+    img = _shift(ref, 3, 0)  # 0.75 mm off
+    assert circles.foreground_mask(img, ref).mean() > 0.002
+    assert circles.foreground_mask(img, ref, tolerance_px=4).mean() < 0.0005
+
+
+def test_align_reference_finds_the_move(cfg):
+    ref = _busy_reference(cfg)
+    p = cfg.bases_px_per_mm
+    img = _shift(ref, 1.5 * p, -1.0 * p)
+    out, al = circles.align_reference(img, ref, p, 8.0)
+    assert al.ok and abs(al.dx_mm - 1.5) < 0.2 and abs(al.dy_mm + 1.0) < 0.2
+    assert circles.foreground_mask(img, out).mean() < circles.foreground_mask(img, ref).mean() / 5
+    same, far = circles.align_reference(img, ref, p, 1.0)  # a move over the limit is not used
+    assert not far.ok and same is ref
+
+
+def test_normalize_light_takes_the_light_of_the_frame(cfg):
+    ref = _busy_reference(cfg)
+    base = Base((300.0, 100.0), 32)
+    img = cv2.convertScaleAbs(top_down(cfg, discs=(((100.0, 100.0), 40.0, 15),), walls=(((40.0, 200.0), (360.0, 206.0)), ((200.0, 20.0), (206.0, 180.0))), print_grid=True, bases=(base,)), alpha=1.0, beta=30)
+    assert circles.foreground_mask(img, ref).mean() > 0.5
+    out, dl = circles.normalize_light(img, ref, cfg.bases_px_per_mm, 100.0)
+    assert dl > 15
+    fg = circles.foreground_mask(img, out)
+    assert fg.mean() < 0.02
+    found = circles.find_circles(img, params(cfg), foreground=fg)
+    assert match(found, base) is not None  # the operative still counts as changed
+
+
+def test_bases_stage_aligns_and_falls_back(cfg):
+    static = (((100.0, 220.0), 40.0, 15),)
+    base = Base((250.0, 120.0), 28)
+    empty, _ = camera_view(cfg, discs=static)
+    img, _ = camera_view(cfg, discs=static, bases=(base,))
+    pipe = Pipeline(cfg, reference=empty)
+    pipe.cache["bases_reference"] = _shift(pipe.cache["bases_reference"], 6, 4)  # rectified with old tag places
+    d = pipe.analyze(img).stages["bases"].data
+    assert d["mode"] == "reference" and d["reference"]["align"]["ok"] and not d["reference"]["fallback"]
+    assert [b["diameter_mm"] for b in d["bases"]] == [28.0]
+
+    pipe.set_reference_options(align=False, light=False)
+    pipe.cache["bases_reference"] = cv2.convertScaleAbs(pipe.cache["bases_reference"], alpha=1.0, beta=60)  # other light
+    r = pipe.analyze(img)
+    d = r.stages["bases"].data
+    assert d["reference"]["fallback"] and d["mode"] == "single_frame" and r.scratch["reference_used"] is None
+    assert any(s.startswith("changed area") for s in d["reference"]["stale"]) and "reference stale" in r.stages["bases"].message
+
+
+def test_stale_reasons(cfg):
+    from battlesight.pipeline import ReferenceInfo, board_light, stale_reasons
+
+    img, _ = camera_view(cfg)
+    view = Pipeline(cfg, "rectify").analyze(img).scratch["view"]
+    light = board_light(img, view, cfg)
+    info = ReferenceInfo((img.shape[1], img.shape[0]), np.asarray(view.camera_mm, float), light)
+    assert stale_reasons(info, img, view, cfg) == [] and stale_reasons(None, img, view, cfg) == []
+    moved = ReferenceInfo(info.size, info.camera_mm + (0.0, cfg.bases_stale_move_mm + 5.0, 0.0), light)
+    assert any(s.startswith("camera moved") for s in stale_reasons(moved, img, view, cfg))
+    other = ReferenceInfo((info.size[0] * 2, info.size[1] * 2), info.camera_mm, light + 3 * cfg.bases_stale_light)
+    reasons = stale_reasons(other, img, view, cfg)
+    assert any(s.startswith("camera size") for s in reasons) and any(s.startswith("light changed") for s in reasons)

@@ -35,6 +35,15 @@ COLORS = {"none": MESSAGE_NONE_COLOR, "ok": MESSAGE_OK_COLOR, "done": MESSAGE_OK
 DRIFT_LEVEL = {"OK": "ok", "NO_REFERENCE": "warn", "MOVED": "warn", "CARD_MOVED": "error", "LOST": "error"}
 
 
+def show_reference(label: QLabel, state: dict[str, Any]) -> None:
+    """"Reference: set / not set / camera moved". The tool tip gives the
+    reasons of a reference that does not fit (`reference_stale`)."""
+    stale = state["reference_set"] and state["reference_stale"]
+    label.setText("Reference: " + ("camera moved" if stale else "set" if state["reference_set"] else "not set"))
+    label.setToolTip("Take a new reference (e) on the empty board: " + "; ".join(state["reference_stale"]) if stale else "")
+    label.setStyleSheet(f"color: {COLORS['warn']}" if stale else "")
+
+
 def action_group(action: Action) -> str:
     """Title of the menu or panel group of an action."""
     return ACTION_GROUPS[action.id.split(".")[0]]

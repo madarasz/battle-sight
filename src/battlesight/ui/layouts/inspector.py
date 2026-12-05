@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QStackedWidget, QToolButton, QVBoxLayout, QWidget
 
 from ...live import ACTIONS, Action
-from ..parts import CandidateList, CopyList, DebugView, LightControl, MapPicker, OpeningControl, OperativeList, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, panel_side, ring_controls, show_action_state, token_title
+from ..parts import CandidateList, CopyList, DebugView, LightControl, MapPicker, OpeningControl, OperativeList, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, panel_side, ring_controls, show_action_state, show_reference, token_title
 
 if TYPE_CHECKING:
     from . import Shell
@@ -110,7 +110,7 @@ class InspectorLayout:
         self._add_controls(column, "snapshot.name", "token.locate")
         self.reference_label = QLabel()
         column.addWidget(self.reference_label)
-        self._add_controls(column, "reference.take", "reference.clear", "frame.save", "state.save")
+        self._add_controls(column, "reference.take", "reference.clear", "reference.align", "reference.light", "frame.save", "state.save")
         column.addStretch(1)
 
     def _snapshot_page(self, column: QVBoxLayout) -> None:
@@ -208,7 +208,7 @@ class InspectorLayout:
         page = page_for(state)
         self.stack.setCurrentWidget(self.pages[page])
         if page == "live":
-            self.reference_label.setText(f"Reference: {'set' if state['reference_set'] else 'not set'}")
+            show_reference(self.reference_label, state)
         elif page == "snapshot":
             self.summary.setText(summary_text(state))
             self.operatives.show_state(state)

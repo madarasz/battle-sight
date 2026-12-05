@@ -57,6 +57,14 @@ class BoardConfig:
     bases_diff_threshold: float = 25.0
     bases_min_foreground: float = 0.25
     bases_reference_min_coverage: float = 0.4  # min_coverage with a reference and known team sizes
+    bases_align_reference: bool = True  # move the reference onto the frame (live switch)
+    bases_normalize_light: bool = True  # give the reference the light of the frame (live switch)
+    bases_align_max_mm: float = 8.0  # a larger alignment move is not trusted
+    bases_align_tolerance_mm: float = 1.0  # with alignment: a colour within this distance of the reference counts as the same
+    bases_light_window_mm: float = 100.0  # window of the local light match
+    bases_stale_move_mm: float = 10.0  # camera move since the reference that marks it stale
+    bases_stale_light: float = 8.0  # board lightness change (Lab L) that marks it stale
+    bases_stale_changed: float = 0.15  # changed part of the board: stale, the bases search runs without the reference
     # Second search of the enroll mode, when the normal search finds no base.
     bases_relaxed_min_coverage: float = 0.3
     bases_relaxed_min_contrast: float = 6.0

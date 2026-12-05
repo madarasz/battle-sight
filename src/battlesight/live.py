@@ -44,7 +44,7 @@ from .config import DEFAULT_TERRAIN_ROOT, BoardConfig, terrain_types
 from .circles import Circle
 from .colors import MEASURE_COLOR, MINIMAP_BACK_COLOR, MINIMAP_BOARD_COLOR, MOVE_MELEE_COLOR, NAME_SURE_COLOR, NO_TEAM_COLOR, POINTER_CROSS_COLOR, POINTER_CROSS_EDGE_COLOR, RANGE_ZONE_COLOR, SELECTED_COLOR, STATUS_ERROR_COLOR, STATUS_HINT_COLOR, STATUS_OK_COLOR, TEAM_COLORS, TOKEN_COLOR
 from .overlay import draw_base_discs, draw_bases, draw_board_corners, draw_circle_mm, draw_dashed_circle_mm, draw_dead_marks, draw_dashed_outline_mm, draw_grid, draw_health_bars, draw_idents, draw_melee_sign, draw_objective_arrows, draw_move_mm, draw_move_trail_mm, draw_outline_mm, draw_path_mm, draw_range_mm, draw_rim_line, draw_tags, draw_targeting_mm, draw_terrain, fit_to_width, frame_scale, style_scale
-from .pipeline import BASES_MARGIN_MM, Pipeline, base_crops, bases_config, bases_image, find_base_near, find_token_near
+from .pipeline import BASES_MARGIN_MM, Pipeline, base_crops, bases_config, bases_image, find_base_near, find_token_near, stale_reasons, used_reference
 from .rectify import fit_view, mm_to_rect, rect_transform, warp_board
 
 MAX_RING_IN = 12  # longest ring and measured distance, in inches
@@ -419,6 +419,8 @@ ACTIONS: tuple[Action, ...] = (
     Action("team.set", "Team", args=("slot", "name")),
     Action("reference.take", "Take empty-board reference", "e"),
     Action("reference.clear", "Clear reference", "c", enabled=lambda s: s["reference_set"]),
+    Action("reference.align", "Align reference", checked=lambda s: s["reference_align"]),
+    Action("reference.light", "Match light", checked=lambda s: s["reference_light"]),
     Action("measure.move", "Measure movement", "m", checked=lambda s: s["movement"]),
     Action("measure.avoid_melee", "Avoid control range", checked=lambda s: s["avoid_melee"], enabled=lambda s: s["movement"]),
     Action("measure.shoot", "Shoot at", checked=lambda s: s["shooting"], enabled=_has_selection),
@@ -613,6 +615,11 @@ class LiveSession:
         self.report: DriftReport | None = None
         self.view = None  # rectify.BoardView of the last frame
         self.last_status = None
+        # Why the empty-board reference does not fit the camera any more
+        # (`pipeline.stale_reasons` of the newest frame, and the fallback of the
+        # last snapshot). Empty: it fits, or there is none.
+        self.reference_stale: list[str] = []
+        self._stale_frames = 0  # frames in a row whose stale check differs from `reference_stale`
         self.image: np.ndarray | None = None
         self.image_region = None  # `BoardWindow.region` of `image`
         self._xf: OutTransform | None = None  # source px -> output px of the render in progress
@@ -667,6 +674,8 @@ class LiveSession:
             "team.set": self._set_team,
             "reference.take": self._take_reference,
             "reference.clear": self._clear_reference,
+            "reference.align": self._toggle_reference_align,
+            "reference.light": self._toggle_reference_light,
             "board.click": self._click,
             "board.select": self._select_for_names,
             "base.choose": self._choose,
@@ -807,6 +816,7 @@ class LiveSession:
         if report.status is not self.last_status:
             print(report.summary())
             self.last_status = report.status
+        self._check_reference(frame)
         if self._minimap_on():
             self.image = self._render_minimap()
             self.image_region = self.win.region
@@ -1537,6 +1547,9 @@ class LiveSession:
             "crit_op": self.crit_op,
             "crit_ops": list(sc.CRIT_OPS),
             "reference_set": self.pipe.has_reference,
+            "reference_stale": list(self.reference_stale),
+            "reference_align": self.pipe.reference_options.align,
+            "reference_light": self.pipe.reference_options.light,
             "snapshot_ok": None if self.result is None else bool(self.result.ok),
             "naming": s is not None,
             "bases": self._bases_state(),
@@ -2065,7 +2078,7 @@ class LiveSession:
         if not result.ok or img is None:
             self.notice.error(f"saved snapshot: {failed_stage(result)}")
             return
-        ref = self.pipe.cache.get("bases_reference")
+        ref = used_reference(result.scratch, self.pipe.cache)
         crops = base_crops(img, circles, self.cfg)
         backgrounds = [] if ref is None else base_crops(ref, circles, self.cfg)
         result.scratch.update(bases=list(circles), base_crops=crops, base_backgrounds=backgrounds, idents=idents if idents is not None else [])
@@ -2810,6 +2823,7 @@ class LiveSession:
         try:
             self.pipe.set_reference(self.frame)
             self.reference_frame = self.frame.copy()
+            self.reference_stale = []
             if self.reference_path is None:
                 self.notice.ok("empty-board reference set for this run, not saved")
                 return
@@ -2822,7 +2836,52 @@ class LiveSession:
     def _clear_reference(self) -> None:
         self.pipe.clear_reference()
         self.reference_frame = None
+        self.reference_stale = []
         self.notice.say("empty-board reference cleared: single-frame detection")
+
+    def _check_reference(self, frame: np.ndarray) -> None:
+        """`reference_stale` from the newest frame, plus the fallback of the
+        last snapshot. A notice when the reference stops to fit."""
+        if not self.pipe.has_reference or self.view is None:
+            reasons = []
+        else:
+            reasons = stale_reasons(self.pipe.reference_info, frame, self.view, self.cfg)
+        snap = self._snapshot_reference()
+        if snap is not None and snap.get("fallback"):
+            reasons += [r for r in snap["stale"] if r.startswith("changed area")]
+        if bool(reasons) == bool(self.reference_stale):
+            self._stale_frames = 0
+            if reasons:
+                self.reference_stale = reasons  # the newest numbers
+            return
+        # A change counts after `settle_frames` frames in a row: a hand over the board is no light change.
+        self._stale_frames += 1
+        if self._stale_frames < self.cfg.settle_frames and not (snap is not None and snap.get("fallback")):
+            return
+        self._stale_frames = 0
+        if reasons:
+            self.notice.error("empty-board reference does not fit: " + "; ".join(reasons) + ". Take a new one (e) on the empty board.")
+            print("reference stale: " + "; ".join(reasons))
+        self.reference_stale = reasons
+
+    def _snapshot_reference(self) -> dict | None:
+        """Reference data of the bases stage of the last snapshot, or None."""
+        r = self.result
+        if r is None or "bases" not in r.stages:
+            return None
+        return r.stages["bases"].data.get("reference")
+
+    def _toggle_reference_align(self) -> None:
+        on = not self.pipe.reference_options.align
+        self.pipe.set_reference_options(align=on)
+        self.notice.say(f"align reference: {'on' if on else 'off'} (from the next identification)")
+        self.dirty = True
+
+    def _toggle_reference_light(self) -> None:
+        on = not self.pipe.reference_options.light
+        self.pipe.set_reference_options(light=on)
+        self.notice.say(f"match light of the reference: {'on' if on else 'off'} (from the next identification)")
+        self.dirty = True
 
     def _base_under(self, x: float, y: float) -> int | None:
         """The base at pixel (x, y) of the returned image."""
@@ -3200,7 +3259,7 @@ class LiveSession:
             return False
         if self.session is None:
             found = self._found()
-            img, ref = result.scratch["bases_image"], self.pipe.cache.get("bases_reference")
+            img, ref = result.scratch["bases_image"], used_reference(result.scratch, self.pipe.cache)
             result.scratch["base_crops"] = base_crops(img, found, self.cfg)
             result.scratch["base_backgrounds"] = [] if ref is None else base_crops(ref, found, self.cfg)
             self.session = self._label_session(result, gallery)
@@ -3221,7 +3280,7 @@ class LiveSession:
             self.notice.error(failed_stage(result))
             return False
         old = self.result.scratch
-        result.scratch.update({key: old[key] for key in ("bases", "idents", "base_crops", "base_backgrounds") if key in old})
+        result.scratch.update({key: old[key] for key in ("bases", "idents", "base_crops", "base_backgrounds", "reference_used") if key in old})
         result.scratch["bases_image"] = bases_image(snap, result.scratch["view"], self.cfg)
         self.snap, self.result = snap, result
         self.frozen = True
@@ -3245,7 +3304,7 @@ class LiveSession:
             step(1, 2)
             if circle is not None:
                 crop = base_crops(img, [circle], self.cfg)[0]
-                ref = self.pipe.cache.get("bases_reference")
+                ref = used_reference(self.result.scratch, self.pipe.cache)
                 background = None if ref is None else base_crops(ref, [circle], self.cfg)[0]
                 ident = idt.identify([crop], [circle.diameter_mm], gallery, [] if background is None else [background], [circle.center_mm])[0] if len(gallery) else None
                 step(2, 2)

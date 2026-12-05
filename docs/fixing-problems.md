@@ -23,6 +23,11 @@ Fixes for common problems.
   Teach the app this operative (setup step 8) with its base size.
 - **A token or a terrain part shows as a base.** Take the empty-board
   reference after you set up the terrain and the tokens.
+- **The Reference section shows "Reference: camera moved".** The camera,
+  the camera resolution or the light changed after you took the empty-board
+  reference. Keep the camera and the lamps still during the game. Before the
+  next game, take a new empty-board reference. Keep "Align reference" and
+  "Match light" on.
 - **An operative gets the wrong name frequently.** Add more photos of the
   operatives (setup step 8).
 - **The inspector shows "has no maximum wounds".** Add the wounds of the

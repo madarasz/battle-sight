@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QAbstractButton, QCheckBox, QComboBox, QGridLayout
 
 from ...live import ACTIONS, Action, shown_view
 from ...colors import MESSAGE_NONE_COLOR, MODE_LIVE_COLOR, MODE_MINIMAP_COLOR, MODE_SNAPSHOT_COLOR, SHOT_IN_COVER_COLOR, SHOT_OBSCURED_COLOR
-from ..parts import CandidateList, CopyList, GameControl, LightControl, MapPicker, OpeningControl, RingSlider, ScoreCounter, TeamRoster, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, show_action_state, token_title
+from ..parts import CandidateList, CopyList, GameControl, LightControl, MapPicker, OpeningControl, RingSlider, ScoreCounter, TeamRoster, VideoWidget, WoundsControl, action_control, aim_texts, distance_label, light_title, locating, model_text, show_action_state, show_reference, token_title
 
 if TYPE_CHECKING:
     from . import Shell
@@ -265,7 +265,7 @@ class RostersLayout:
 
     def _reference_box(self) -> QGroupBox:
         box, column = self._section("Reference")
-        for action_id in ("reference.take", "reference.clear", "frame.save", "state.save"):
+        for action_id in ("reference.take", "reference.clear", "reference.align", "reference.light", "frame.save", "state.save"):
             column.addWidget(self._control(action_id))
         column.addStretch(1)
         self.reference_label = QLabel()
@@ -504,7 +504,7 @@ class RostersLayout:
         self.accept.setVisible(open_names)
         self.reject.setVisible(open_names)
         self.map_picker.show_state(state)
-        self.reference_label.setText(f"Reference: {'set' if state['reference_set'] else 'not set'}")
+        show_reference(self.reference_label, state)
         for roster in self.rosters:
             roster.show_state(state)
         for counter in self.counters:

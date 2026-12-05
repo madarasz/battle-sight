@@ -42,6 +42,15 @@ rim_ratio = 0.75         # the rim is at most this part of the board brightness 
 diff_threshold = 25.0    # colour change (Lab distance) that counts as "changed"
 min_foreground = 0.25    # part of the base disc that must be changed
 reference_min_coverage = 0.4   # min_coverage when the app also knows the base sizes of the teams
+align_reference = true   # move the reference onto each frame (live switch "Align reference")
+normalize_light = true   # give the reference the light of each frame (live switch "Match light")
+align_max_mm = 8.0       # an alignment move larger than this is not trusted
+align_tolerance_mm = 1.0 # with alignment: a colour within this distance of the reference counts as the same
+light_window_mm = 100.0  # window of the local light match
+# The reference is stale ("Reference: camera moved") after one of these:
+stale_move_mm = 10.0     # the camera moved this far since the reference
+stale_light = 8.0        # the board lightness (Lab L, 0..255) changed this much
+stale_changed = 0.15     # this part of the board changed: the bases search runs without the reference
 # Second search of the enroll mode, when the normal search finds no base. It
 # keeps the base size and shows the results for a click, because it can be wrong.
 relaxed_min_coverage = 0.3

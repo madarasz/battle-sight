@@ -14,6 +14,11 @@ Modules: `live.py`, `measure.py`, `score.py`. Tests: `tests/test_live.py`, `test
 - Long actions (`_task(text)`, a context manager): `busy` while they run, state `progress` = `{text, done, total}` with one text per action (`TASK_TEXT`), `on_busy` gets a frame at the start, `on_progress` gets the progress at each step (the worker thread runs the action, so no frame goes out until the end). Steps: `snapshot.name` / `snapshot.bases` = the gallery load (first time), each pipeline stage (`Pipeline.analyze(progress=...)`), the name session; `base.add` click = the base search, its name; `token.locate` click = the token search; `light.locate` = one per layout piece; `light.locate_at` and `light.locate_here` = one per piece file (`lightfit.locate_at(progress=...)`). A long action has priority over the preload in `progress`.
 - Do not name an action `ring.*` unless it is a ring size (`ui/parts.ring_controls` takes all of them).
 
+## Empty-board reference
+
+- `reference.take` (`e`), `reference.clear` (`c`), check boxes `reference.align` ("Align reference") and `reference.light` ("Match light"): `Pipeline.set_reference_options`; state keys `reference_set`, `reference_align`, `reference_light`. The switches are not saved (start values from `[bases]`).
+- `LiveSession._check_reference` (each `step`): `pipeline.stale_reasons` of the frame, plus `changed area` of the last snapshot when its bases stage fell back. A change of the result counts after `settle_frames` frames in a row (a hand over the board is no light change); a fallback counts at once. State key `reference_stale` (list of reasons, empty = fits); a notice when it turns stale. The UI shows "Reference: camera moved" with the reasons as tool tip (`ui/parts.show_reference`). A new reference clears it.
+
 ## Snapshot and views
 
 - `LiveSession.frozen` = the snapshot is on the screen. `Esc` (`snapshot.back`, "Go back to Live", key only; also from the minimap) or radio `view.live` only clears it; radio `view.snapshot` sets it again (with no snapshot yet: `_still_snapshot`, the current frame with no bases), so bases, names and selection stay on the live video (mapped with the live `BoardView`) until the next snapshot.

@@ -98,6 +98,8 @@ NOT_SAVED: dict[str, str] = {
     "monitor": "camera tracking of this run",
     "clock": "run",
     "notice": "message of the moment",
+    "reference_stale": "found again from each frame and the last snapshot",
+    "_stale_frames": "frame counter of the stale check",
     "teams": "derived from `team_slots` (or the option of this run)",
     "gallery_root": "path option of this run",
     "record_photos": "option of this run (--image-source: no gallery photos)",

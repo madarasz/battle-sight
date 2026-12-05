@@ -1633,3 +1633,18 @@ def test_inspectors_show_a_token_with_rings_and_distance(idle_rosters, idle_insp
         window._on_frame(snap, 0)
         if window is idle_rosters:
             assert not layout.remove_token.isVisible()
+
+
+@pytest.mark.parametrize(
+    "ref_set, stale, text",
+    [(False, [], "Reference: not set"), (True, [], "Reference: set"), (True, ["camera moved 16 mm"], "Reference: camera moved"), (True, ["light changed +12"], "Reference: camera moved")],
+)
+def test_reference_label(qapp, ref_set, stale, text):
+    from PySide6.QtWidgets import QLabel
+
+    from battlesight.ui.parts import show_reference
+
+    label = QLabel()
+    show_reference(label, {"reference_set": ref_set, "reference_stale": stale})
+    assert label.text() == text
+    assert (stale[0] in label.toolTip()) if stale else label.toolTip() == ""
