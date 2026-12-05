@@ -221,27 +221,46 @@ class RostersLayout:
         return box
 
     def _commands_box(self) -> QGroupBox:
-        box, column = self._section("Commands")
-        column.addWidget(self._control("snapshot.name"))
-        self.accept = self._control("names.accept")
-        column.addWidget(self.accept)
+        box = QGroupBox("Commands")
+        grid = QGridLayout(box)  # one layout, no nested row: a nested layout on macOS takes more height than its buttons
+        grid.setContentsMargins(8, 4, 8, 6)
+        grid.setSpacing(4)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        rows = 0
+
+        def add(widget: QWidget) -> None:
+            nonlocal rows
+            grid.addWidget(widget, rows, 0, 1, 2)
+            rows += 1
+
+        add(self._control("snapshot.name"))
+        self.accept = self._control("names.accept")  # "Accept all" and "Reject all": one row, half of the width each
+        self.accept.setToolTip("Accept all suggested names and add their photos to the gallery")
+        self.reject = self._control("names.reject")
+        self.reject.setToolTip("Remove all operatives with no accepted name: suggested names and unknown bases")
+        for k, button in enumerate((self.accept, self.reject)):
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, button.sizePolicy().verticalPolicy())
+            grid.addWidget(button, rows, k)
+        rows += 1
         self.add_operative = self._control("base.add")
         self.add_operative.setToolTip("An operative has no base on the video: click the centre of its base")
-        column.addWidget(self.add_operative)
+        add(self.add_operative)
         self.identify_terrains = self._control("light.locate")
         self.identify_terrains.setToolTip("Find the light terrain pieces of the layout on the board")
-        column.addWidget(self.identify_terrains)
+        add(self.identify_terrains)
         self.locate_terrain = self._control("light.locate_at")
         self.locate_terrain.setToolTip("Click a light terrain piece on the video: the app finds which piece it is")
-        column.addWidget(self.locate_terrain)
+        add(self.locate_terrain)
         self.locate_token = self._control("token.locate")
         self.locate_token.setToolTip("Click a token on the video: the app finds it, and measures from it like from an operative")
-        column.addWidget(self.locate_token)
-        column.addStretch(1)
+        add(self.locate_token)
+        grid.setRowStretch(rows, 1)
+        rows += 1
         self.debug_toggle = _no_focus(QCheckBox("Debug"))
         self.debug_toggle.setToolTip("Debug values in the status bar")
         self.debug_toggle.toggled.connect(self.shell.show_debug)
-        column.addWidget(self.debug_toggle)  # at the bottom of the section
+        add(self.debug_toggle)  # at the bottom of the section
         return box
 
     def _reference_box(self) -> QGroupBox:
@@ -264,6 +283,9 @@ class RostersLayout:
         font.setPointSizeF(font.pointSizeF() * 1.15)
         self.title.setFont(font)
         header.addWidget(self.title, 0)
+        self.accept_id = self._control("base.accept")  # only for a suggested name that is not accepted
+        self.accept_id.setToolTip("Accept the suggested name of this base and add its photo to the gallery")
+        header.addWidget(self.accept_id, 0)
         self.change = _no_focus(QPushButton(CHANGE_TEXT))
         self.change.setCheckable(True)
         self.change.toggled.connect(lambda on: self._show_fix(self.change, on))
@@ -478,7 +500,9 @@ class RostersLayout:
     def on_state(self, state: dict[str, Any]) -> None:
         for action, control in self.controls:
             show_action_state(control, action, state)
-        self.accept.setVisible(state["unconfirmed"] > 0)
+        open_names = ACTION_BY_ID["names.reject"].enabled(state)  # a base with no accepted name: suggested or unknown
+        self.accept.setVisible(open_names)
+        self.reject.setVisible(open_names)
         self.map_picker.show_state(state)
         self.reference_label.setText(f"Reference: {'set' if state['reference_set'] else 'not set'}")
         for roster in self.rosters:
@@ -494,6 +518,7 @@ class RostersLayout:
         self.stack.setCurrentWidget(self.pages[page])
         self.close.setVisible(page in ("operative", "roster_operative", "opening", "light", "token"))
         self.remove_token.setVisible(page == "token")
+        self.accept_id.setVisible(page == "operative" and ACTION_BY_ID["base.accept"].enabled(state))
         self.change.setVisible(page == "operative")
         copies_shown = page == "operative" and bool(state["copy_choices"])
         self.change_id.setVisible(copies_shown)

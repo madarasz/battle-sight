@@ -297,7 +297,7 @@ def test_name_fix_flow(tmp_path, named, display_width):
     cfg, frame = named
     session = make_session(tmp_path, cfg, frame, teams=("orks",), display_width=display_width)
     settled(session, frame)
-    for action in ("names.accept", "names.undo"):
+    for action in ("names.accept", "names.reject", "names.undo"):
         session.dispatch(action)
         assert session.state()["notice"]["text"] == "push space first"
 
@@ -328,6 +328,38 @@ def test_name_fix_flow(tmp_path, named, display_width):
     session.dispatch("names.accept")
     s = session.step(frame).state
     assert s["unconfirmed"] == 0
+
+
+def _enabled(action_id: str, state: dict) -> bool:
+    return next(a for a in live_mod.ACTIONS if a.id == action_id).enabled(state)
+
+
+def test_accept_id_and_reject_all(tmp_path, named):
+    cfg, frame = named
+    session = make_session(tmp_path, cfg, frame, teams=("orks",))
+    settled(session, frame)
+    session.dispatch("snapshot.name")
+    s = session.step(frame).state
+    named_bases = [b["index"] for b in s["bases"] if b["label"] is not None and not b["confirmed"]]
+    assert len(named_bases) >= 2 and _enabled("names.reject", s)
+
+    # "Accept ID": only the selected base, it stays selected.
+    i = named_bases[0]
+    session.dispatch("base.select", index=i)
+    s = session.step(frame).state
+    assert _enabled("base.accept", s)
+    label = s["bases"][i]["label"]
+    session.dispatch("base.accept")
+    s = session.step(frame).state
+    assert s["selected"] == i and s["bases"][i]["label"] == label and s["bases"][i]["confirmed"]
+    assert not _enabled("base.accept", s)
+    assert s["unconfirmed"] == len(named_bases) - 1
+
+    # "Reject all": the bases with a suggested name or no name go; the accepted base stays, selected.
+    session.dispatch("names.reject")
+    s = session.step(frame).state
+    assert s["unconfirmed"] == 0 and not _enabled("names.reject", s)
+    assert [b["label"] for b in s["bases"]] == [label] and s["bases"][0]["confirmed"] and s["selected"] == 0
 
 
 def test_remove_base_drops_a_false_base(tmp_path, named):
@@ -2811,7 +2843,7 @@ def test_moved_operatives_show_their_old_place_until_the_names_are_confirmed(tmp
     assert all(c == colors.SELECTED_COLOR for *_, c in calls)
     assert {d for _, _, d, _ in calls} == {SIZES["Nob"], SIZES["Burna"]}
 
-    # A name chosen for one base ends its arrow; "Accept all identification" ends the rest.
+    # A name chosen for one base ends its arrow; "Accept all" ends the rest.
     nob = next(i for i, b in enumerate(s["bases"]) if b["label"] == idt.label_of("orks", "Nob"))
     session.dispatch("base.choose", label=idt.label_of("orks", "Nob"), index=nob)
     calls.clear()

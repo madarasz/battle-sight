@@ -118,7 +118,7 @@ class InspectorLayout:
         column.addWidget(self.summary)
         self.operatives = OperativeList(self.shell.dispatch)
         column.addWidget(self.operatives, 1)
-        self._add_controls(column, "base.add", "token.locate", "names.accept", "names.undo", "snapshot.name", "frame.save")
+        self._add_controls(column, "base.add", "token.locate", "names.accept", "names.reject", "names.undo", "snapshot.name", "frame.save")
 
     def _adding_page(self, column: QVBoxLayout) -> None:
         self.aim_title = QLabel()

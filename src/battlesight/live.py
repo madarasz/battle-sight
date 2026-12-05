@@ -355,6 +355,13 @@ def _can_locate_token(state: dict) -> bool:
     return not state["busy"] and not state["locating_token"]
 
 
+def _can_accept_selected(state: dict) -> bool:
+    """The selected base has a name that is not confirmed yet."""
+    i = state["selected"]
+    bases = state["bases"]
+    return i is not None and 0 <= i < len(bases) and bases[i]["label"] is not None and not bases[i]["confirmed"]
+
+
 def _has_wounds(state: dict) -> bool:
     """The selected base has a name with maximum wounds."""
     w = state["selected_wounds"]
@@ -426,6 +433,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("roster.add", "Add operative", args=("slot", "label")),
     Action("roster.remove", "Remove operative", args=("slot",)),
     Action("base.deselect", "Clear selection", enabled=_has_any_selection),
+    Action("base.accept", "Accept ID", enabled=_can_accept_selected),
     Action("base.remove", "Remove ID", enabled=_has_selection),
     Action("base.add", "Locate operative", enabled=_can_add),
     Action("token.locate", "Locate token", enabled=_can_locate_token),
@@ -446,7 +454,8 @@ ACTIONS: tuple[Action, ...] = (
     Action("light.locate_at", "Locate terrain", enabled=_can_locate_light),
     Action("light.remove", "Remove ID", enabled=_light_located),
     Action("light.locate_here", "Identify terrain here", enabled=_can_locate_selected_light),
-    Action("names.accept", "Accept all identification", "a", enabled=lambda s: s["unconfirmed"] > 0),
+    Action("names.accept", "Accept all", "a", enabled=lambda s: s["unconfirmed"] > 0),
+    Action("names.reject", "Reject all", enabled=lambda s: any(not b["confirmed"] for b in s["bases"])),
     Action("names.undo", "Undo last gallery photo", "u", enabled=lambda s: s["can_undo"]),
     Action("frame.save", "Save screenshot", "s"),
     Action("state.save", "Save state", "k"),
@@ -667,6 +676,7 @@ class LiveSession:
             "roster.add": self._roster_add,
             "roster.remove": self._roster_remove,
             "base.deselect": self._deselect,
+            "base.accept": self._accept_selected,
             "base.remove": self._remove_base,
             "base.add": self._start_adding,
             "token.locate": self._start_locating_token,
@@ -688,6 +698,7 @@ class LiveSession:
             "light.remove": self._remove_light,
             "light.locate_here": self._locate_selected_light,
             "names.accept": self._accept_all,
+            "names.reject": self._reject_all,
             "names.undo": self._undo,
             "frame.save": self._save_frame,
             "state.save": self._save_state,
@@ -2208,7 +2219,7 @@ class LiveSession:
 
     def _draw_moves(self, img: np.ndarray, found: list) -> None:
         """Dashed old base and an arrow to the new base, for each moved base
-        whose name is not confirmed yet ("Accept all identification", or a name
+        whose name is not confirmed yet ("Accept all", "Accept ID", or a name
         or model chosen for it)."""
         for c, x in zip(found, self.session.idents):
             old = self.moved_from.get(x.label) if x.label is not None and not x.confirmed else None
@@ -3280,6 +3291,47 @@ class LiveSession:
         new = sum(p is not None for p in added)
         same = len(added) - new
         self.notice.ok(f"accepted {len(added)} names, {new} photos added to the gallery" + (f", {same} already in the gallery" if same else ""))
+        self.dirty = True
+
+    def _reject_all(self) -> None:
+        """"Reject all": remove each base that has no confirmed name from the
+        snapshot (a suggested name or no name), as "Remove ID" does. Bases
+        with a confirmed name stay. A selected base that stays keeps the
+        selection (at its new index)."""
+        if self.session is None:
+            self.notice.error("push space first")
+            return
+        drop = [i for i, x in enumerate(self.session.idents) if not x.confirmed]
+        selected = self.selected
+        for i in reversed(drop):  # the later bases move one index down
+            self._drop_base(i)
+        if selected is not None and selected not in drop:
+            selected -= sum(i < selected for i in drop)
+        else:
+            selected = None
+        if drop:
+            self._set_selected(selected)
+        self.notice.say(f"removed {len(drop)} bases with no accepted name")
+        self.dirty = True
+
+    def _accept_selected(self, index: int | None = None) -> None:
+        """"Accept ID": confirm the name of base `index` (default: the selected
+        base) and add its crop to the gallery, as "Accept all" does for one base."""
+        s = self.session
+        index = self.selected if index is None else index
+        if s is None or index is None or not 0 <= index < len(s.idents):
+            self.notice.say("click a base first")
+            return
+        x = s.idents[index]
+        if x.label is None or x.confirmed:
+            return
+        path = s.choose(x.label, index, x.photo_label)  # the base stays selected, with its ring and target
+        name = idt.display_name(x.label)
+        if path is None:
+            self.notice.ok(f"accepted {name}, the gallery has this photo already")
+        else:
+            print(f"accepted {x.label}: added {path}")
+            self.notice.ok(f"accepted {name}, photo added to the gallery")
         self.dirty = True
 
     def _undo(self) -> None:

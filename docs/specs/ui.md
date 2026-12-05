@@ -42,6 +42,8 @@ Not in scope: `enroll`, `gallery`, `calibrate`, `image-pipeline` and the tools. 
 | Ring around the selected base | `1` to `9`, `0` removes | snapshot, base selected | ring size |
 | Fix a name | right click a base, click a name | snapshot with names | selected base, candidates, scores |
 | Accept all names | `a` | snapshot with names | number not confirmed |
+| Remove the bases with no confirmed name (suggested or unknown) | button "Reject all" | snapshot with names | a base has no confirmed name |
+| Accept the name of the selected base | button "Accept ID" | snapshot, base selected | name not confirmed |
 | Undo last gallery photo | `u` | snapshot with names | undo is possible or not |
 | Save camera frame | `s` | live, snapshot | message |
 | Key list | `h` | live, snapshot | replaced by tooltips, keep a help dialog |

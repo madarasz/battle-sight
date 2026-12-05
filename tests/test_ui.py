@@ -1047,12 +1047,18 @@ def test_rosters_shows_mode_badge_team_list_and_commands(idle_rosters, recorded)
 
     idle_rosters._on_frame(frames["snapshot"], 0)
     assert idle_rosters.video.badge[0] == "Snapshot"
-    assert layout.accept.isVisibleTo(idle_rosters) and layout.accept.text() == "Accept all identification"
+    assert layout.accept.isVisibleTo(idle_rosters) and layout.accept.text() == "Accept all"
+    assert layout.reject.isVisibleTo(idle_rosters) and layout.reject.text() == "Reject all"
+    assert abs(layout.accept.width() - layout.reject.width()) <= 1  # half of the width each
     assert all(left.operatives.mark(i).endswith("%") for i in range(3))
     snap = frames["snapshot"].state
-    accepted = replace(frames["snapshot"], state=dict(snap, unconfirmed=0))
+    unknown = [dict(b, label=None, confirmed=False) for b in snap["bases"]]
+    idle_rosters._on_frame(replace(frames["snapshot"], state=dict(snap, unconfirmed=0, bases=unknown)), 0)
+    assert layout.reject.isVisibleTo(idle_rosters) and layout.reject.isEnabled()  # unknown bases: "Reject all" removes them
+    assert layout.accept.isVisibleTo(idle_rosters) and not layout.accept.isEnabled()  # nothing to accept
+    accepted = replace(frames["snapshot"], state=dict(snap, unconfirmed=0, bases=[dict(b, confirmed=True) for b in snap["bases"]]))
     idle_rosters._on_frame(accepted, 0)
-    assert not layout.accept.isVisibleTo(idle_rosters)
+    assert not layout.accept.isVisibleTo(idle_rosters) and not layout.reject.isVisibleTo(idle_rosters)
     assert idle_rosters.video.badge[1:] == (MODE_SNAPSHOT_COLOR, "pause")
     idle_rosters._on_frame(replace(frames["snapshot"], state=dict(snap, minimap=True)), 0)
     assert idle_rosters.video.badge == ("Minimap", MODE_MINIMAP_COLOR, "square")
@@ -1098,8 +1104,17 @@ def test_rosters_inspector_shows_the_operative(idle_rosters, recorded):
     assert layout.change.text() == "Cancel"
     layout.change.click()  # back to the operative
     assert not layout.candidates.isVisibleTo(idle_rosters) and layout.ring.isVisibleTo(idle_rosters)
+    st = recorded[2]["target"].state
+    i = st["selected"]
+    unaccepted = [dict(b, confirmed=False) if b["index"] == i else b for b in st["bases"]]
+    idle_rosters._on_frame(replace(recorded[2]["target"], state=dict(st, bases=unaccepted)), 0)
+    assert layout.accept_id.isVisibleTo(idle_rosters) and layout.accept_id.isEnabled() and layout.accept_id.text() == "Accept ID"
+    accepted = [dict(b, confirmed=True) if b["index"] == i else b for b in st["bases"]]
+    idle_rosters._on_frame(replace(recorded[2]["target"], state=dict(st, bases=accepted)), 0)
+    assert not layout.accept_id.isVisibleTo(idle_rosters)
     idle_rosters._on_frame(recorded[2]["base selected, no names"], 0)
     assert layout.title.text().startswith("Base (") and not layout.change.isEnabled()
+    assert not layout.accept_id.isVisibleTo(idle_rosters)  # no name to accept
     assert layout.change.text() == "Change operative" and layout.remove.text() == "Remove ID"
     assert layout.remove.isVisibleTo(idle_rosters) and layout.remove.isEnabled()  # also without names
     idle_rosters._on_frame(recorded[2]["live"], 0)
@@ -1111,8 +1126,9 @@ def test_rosters_shoot_at_shows_cancel_the_pointer_crop_and_the_result(idle_rost
     frames = recorded[2]
     selected = frames["base selected"]
     idle_rosters._on_frame(selected, 0)
-    order = [layout.title.parentWidget().layout().itemAt(0).layout().itemAt(k).widget() for k in range(6)]
-    assert order[3:5] == [layout.remove, layout.shoot]  # after "Change operative", "Change ID"
+    order = [layout.title.parentWidget().layout().itemAt(0).layout().itemAt(k).widget() for k in range(7)]
+    assert order[1:3] == [layout.accept_id, layout.change]  # "Accept ID" before "Change operative"
+    assert order[4:6] == [layout.remove, layout.shoot]  # after "Change operative", "Change ID"
     assert layout.shoot.text() == "Shoot at" and layout.shoot.isEnabled() and layout.shoot.isVisibleTo(idle_rosters)
     assert layout.ring.isVisibleTo(idle_rosters) and not layout.shot.isVisibleTo(idle_rosters)
     layout.change.click()  # the name list closes when the targeting lines start

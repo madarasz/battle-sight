@@ -76,16 +76,20 @@ Code) and ask it to record the map.
 1. Put the operatives on the board.
 2. Click "Identify all operatives". Check the names with a percentage or a
    `?`.
-3. If a name is wrong, click the base, click "Change operative" and choose
+3. To accept all names, click "Accept all". To accept the name of one
+   operative, click its base, then click "Accept ID". The
+   app learns from each accepted name. To remove all operatives that have no
+   accepted name (also the operatives with a `?`), click "Reject all".
+4. If a name is wrong, click the base, click "Change operative" and choose
    the correct operative. The app learns from each correction.
-4. If the app found an operative where there is none, click "Remove ID".
-5. If a base is not found, or an operative moved, click "Locate operative",
+5. If the app found an operative where there is none, click "Remove ID".
+6. If a base is not found, or an operative moved, click "Locate operative",
    then click the centre of the base. Choose the operative from the list. The
    most probable one has a grey background, and a dashed circle and an arrow
    show where it was. The app removes the base at the old place.
-6. To swap two copies of the same operative, click one base, click "Change
+7. To swap two copies of the same operative, click one base, click "Change
    ID" and choose the correct copy.
-7. If you use more than one model for an operative, the app finds the model
+8. If you use more than one model for an operative, the app finds the model
    by itself. If the model is wrong, click "Change operative" and choose the
    correct model. The app then keeps your choice. Choose "Auto model" to let
    the app find the model again.
@@ -93,8 +97,8 @@ Code) and ask it to record the map.
 Click "Identify all operatives" again after the operatives move or after a
 change to the teams. The names stay on the live video until then. A dashed
 circle and an arrow show where each moved operative was before. Check the
-name of each moved operative. The arrows go when you click "Accept all
-identification" or choose a name for the base.
+name of each moved operative. The arrows go when you click "Accept all",
+"Accept ID" or "Reject all", or choose a name for the base.
 
 ### 3. Measure
 

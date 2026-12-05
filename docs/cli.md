@@ -354,6 +354,14 @@ selection clears. Gallery photos that a name fix of this snapshot added for
 that base are removed too, and `names.undo` skips that fix. The next snapshot
 finds the base again.
 
+Suggested names: `names.accept` ("Accept all", `a`) confirms each named base
+that is not confirmed and adds its crop to the gallery. `names.reject`
+("Reject all", no key) removes each base with no confirmed name (a suggested
+name or no name) from the snapshot (`_drop_base`, as `base.remove`); bases
+with a confirmed name stay, and a selected base that stays keeps the selection. `base.accept` ("Accept ID", no key) does what `names.accept` does for
+the selected base only; enabled only when that base has a name that is not
+confirmed. The base stays selected (ring and target stay).
+
 Game state (`LiveSession`, no window): wounds and openings.
 
 - Wounds: `LiveSession.wounds` = `{label: current}` for operatives that are
@@ -552,7 +560,7 @@ selected. `Esc` clears the selected base.
 | right click on another base | With a selected base: measure the distance to it (again: remove the line). |
 | right click on a base | No base selected, or the selected base: show its names (after `space`). |
 | left click on a name | Set the name, add the crop to the gallery. |
-| `a` | "Accept all identification": accept all names that are not confirmed, add their crops to the gallery. |
+| `a` | "Accept all": accept all names that are not confirmed, add their crops to the gallery. |
 | `u` | Undo the last gallery photo of this snapshot (deletes the file, gives the old name back). |
 | `s` | "Save screenshot": save the current camera frame to `data/snapshots/snap_<date>_<time>.png`. |
 | `l` | Next layout. |
@@ -581,10 +589,11 @@ of the status bar; off at each layout change). It must not import `pipeline`,
 `ident`, `calib` or `camera`.
 
 `rosters` (Option 3 of `docs/specs/ui.md`): a top bar with the sections View
-(`MapPicker`, view toggles and `measure.walls`, bottom row: radio buttons `view.live`, `view.snapshot`, `view.minimap`; `Action.radio` gives a `QRadioButton`, one set per parent widget), Commands (`snapshot.name`, `names.accept` shown
-only with `unconfirmed > 0`, "Locate operative" = `base.add` (the inspector shows the instruction while `adding`)), Inspector (operative: title `Team - Name (40mm)`, crop,
+(`MapPicker`, view toggles and `measure.walls`, bottom row: radio buttons `view.live`, `view.snapshot`, `view.minimap`; `Action.radio` gives a `QRadioButton`, one set per parent widget), Commands (`snapshot.name`, a row with `names.accept` and `names.reject`, half
+of the width each, shown while a base has no confirmed name (`names.reject` enabled; "Accept all" is disabled with `unconfirmed = 0`), "Locate operative" = `base.add` (the inspector shows the instruction while `adding`)), Inspector (operative: title `Team - Name (40mm)`, crop,
 `WoundsControl`, `RingSlider`, `measure.move`, distance, the model in italics
-(`parts.model_text`, only for a type with variants), "Change operative" that shows a
+(`parts.model_text`, only for a type with variants), "Accept ID" = `base.accept` (shown only
+for a name that is not confirmed), "Change operative" that shows a
 `CandidateList` (models and scores; open at once for `new_base`; while open it hides the wounds,
 ring, movement and distance, and the button reads "Cancel": it closes the list), "Change ID"
 that shows a `CopyList` (`copy_choices`; the button shows only with 2 or more copies in play;

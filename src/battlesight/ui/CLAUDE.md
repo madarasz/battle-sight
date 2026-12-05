@@ -17,6 +17,7 @@ PySide6, imported only inside `app.cmd_live`. The game core is `live.py` (`docs/
 
 - A layout only places widgets and uses `shell.dispatch`, `shell.new_video`, `shell.selected_crop`, `shell.show_debug`. It must not import `pipeline`, `ident`, `calib` or `camera` (a test checks this).
 - Every control and list needs `NoFocus`, or `space` pushes it.
+- macOS: a nested layout (a `QHBoxLayout` row in a `QVBoxLayout`) takes the full button height, not the smaller layout rect of a button that is placed directly. In a full section (the Commands section of `rosters`) the row is then squeezed and its buttons are cut. Put a row of buttons in one `QGridLayout` with the other widgets of the section.
 - Status text and the name menu are drawn from `state`. `Action.enabled` and `checked` only tell the front end how to show a control. `shell = True` actions (help, quit) belong to the front end.
 - Never call `cv2.imshow` or `cv2.waitKey`.
 - Left and right click are for the board. The view uses the wheel and the middle button only.
