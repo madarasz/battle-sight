@@ -1578,26 +1578,37 @@ def test_texts_of_models():
     assert model_text({"selected": 0, "bases": [{"model_name": None, "model_locked": False}]}) == ""
 
 
-def test_status_bar_progress_of_the_model_load(idle_rosters, recorded):
-    """The progress bar is at the right end of the status bar, after the
-    debug values, with one text for the task. The commands that name
+def test_loading_box_of_the_model_load(idle_rosters, recorded):
+    """The progress is a box in the middle of the window, above the layout:
+    the long logo, the task text and a bar. The commands that name
     operatives are off until the end."""
     layout, progress = idle_rosters.current_layout, idle_rosters.progress
     idle_rosters._on_frame(recorded[2]["loading model"], 0)
-    assert not progress.isHidden()
-    assert (progress.label.text(), progress.bar.value(), progress.bar.maximum()) == ("Loading models:", 2, 5)
-    idle_rosters.show_debug(True)
     QApplication.processEvents()
-    assert progress.parent() is idle_rosters.statusBar() and progress.x() > idle_rosters.debug_label.x()  # right of the debug values
+    assert not progress.isHidden()
+    assert (progress.label.text(), progress.bar.value(), progress.bar.maximum()) == ("Loading models...", 2, 5)
+    assert not progress.logo.pixmap().isNull()
+    assert progress.parent() is idle_rosters
+    center = progress.geometry().center()
+    assert abs(center.x() - idle_rosters.width() // 2) <= 1 and abs(center.y() - idle_rosters.height() // 2) <= 1
+    idle_rosters.resize(idle_rosters.width() + 200, idle_rosters.height() + 100)
+    QApplication.processEvents()
+    assert abs(progress.geometry().center().x() - idle_rosters.width() // 2) <= 1  # stays in the middle
     assert not layout.add_operative.isEnabled()
     assert not idle_rosters.menu_actions["snapshot.name"][1].isEnabled()
+    for name in (InspectorLayout.name, layout.name):  # a new layout: the box stays on top
+        idle_rosters.set_layout(name)
+        QApplication.processEvents()
+        on_top = idle_rosters.childAt(progress.geometry().center())
+        assert on_top is progress or progress.isAncestorOf(on_top)
+    layout = idle_rosters.current_layout
     idle_rosters._on_frame(recorded[2]["live"], 0)
     assert progress.isHidden()
     assert layout.add_operative.isEnabled()
     assert idle_rosters.menu_actions["snapshot.name"][1].isEnabled()
 
 
-def test_progress_of_a_long_action_reaches_the_status_bar(rosters):
+def test_progress_of_a_long_action_reaches_the_loading_box(rosters):
     """"Identify all operatives": the worker sends each step; the bar is hidden at the end."""
     seen = []
     rosters.worker.progress_ready.connect(lambda p: seen.append((p["text"], p["done"], p["total"])))

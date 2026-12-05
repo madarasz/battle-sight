@@ -174,8 +174,7 @@ class MainWindow(QMainWindow):
         self.debug_label.setStyleSheet(f"color: {COLORS['none']}")
         self.debug_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.debug_label)
-        self.progress = ProgressView()  # at the right end, after the debug values
-        self.statusBar().addPermanentWidget(self.progress)
+        self.progress = ProgressView(self)  # a box in the middle of the window
         self.menu_actions: dict[str, tuple[Action, QAction]] = {}
         self.layout_items: dict[str, QAction] = {}
         self.shortcuts: dict[str, QShortcut] = {}
@@ -249,6 +248,7 @@ class MainWindow(QMainWindow):
             root = layout.build(self, {})
         self.current_layout = layout
         self.setCentralWidget(root)  # Qt deletes the old layout widgets
+        self.progress.raise_()  # the loading box stays above the new layout
         if name in self.layout_items:
             self.layout_items[name].setChecked(True)
         if self.last_frame is not None:

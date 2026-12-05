@@ -138,3 +138,7 @@ selected_row = "#8080805a"   # background of the selected row of a team list
 skull_on = "#E5B544"         # score skull, scored
 skull_off = "#5a5a5a"        # score skull, not scored
 score_grid = "#8a8a8a"       # lines of the score grid
+loading_back = "#1A1A1A"     # loading overlay background (the background of the logo)
+loading_text = "#F2F2F2"     # loading overlay text
+loading_bar = "#42C9A5"      # loading overlay progress bar
+loading_bar_back = "#343A40" # loading overlay progress bar, not done part

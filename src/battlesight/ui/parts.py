@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QMouseEvent, QPainter, QPainterPath, QPixmap, QWheelEvent
-from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QStyledItemDelegate, QStyleOptionViewItem, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QRadioButton, QSlider, QSpinBox, QStyle, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QFrame, QStyledItemDelegate, QStyleOptionViewItem, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QRadioButton, QSlider, QSpinBox, QStyle, QToolButton, QVBoxLayout, QWidget
 
 from ..colors import (
     BADGE_BACK_COLOR,
     BADGE_TEXT_COLOR,
+    LOADING_BACK_COLOR,
+    LOADING_BAR_BACK_COLOR,
+    LOADING_BAR_COLOR,
+    LOADING_TEXT_COLOR,
     MESSAGE_ERROR_COLOR,
     MESSAGE_INFO_COLOR,
     MESSAGE_NONE_COLOR,
@@ -31,6 +36,7 @@ from ..score import CATEGORIES, CATEGORY_NAMES, KILL_GRADE_MAX, PRIMARIES, SKULL
 
 ACTION_GROUPS = {"wounds": "Game", "score": "Game", "operative": "Snapshot", "opening": "Game", "light": "Snapshot", "token": "Measure", "team": "View", "map": "View", "snapshot": "Snapshot", "base": "Snapshot", "names": "Snapshot", "frame": "Snapshot", "ring": "Measure", "measure": "Measure", "view": "View", "reference": "Reference", "state": "Reference", "app": "Help"}
 RING_COLUMNS = 5
+LOGO_FILE = Path(__file__).resolve().parents[3] / "branding" / "BattleSight-Logo-text-long-small.png"  # loading overlay
 COLORS = {"none": MESSAGE_NONE_COLOR, "ok": MESSAGE_OK_COLOR, "done": MESSAGE_OK_COLOR, "warn": MESSAGE_WARN_COLOR, "hint": MESSAGE_WARN_COLOR, "error": MESSAGE_ERROR_COLOR, "info": MESSAGE_INFO_COLOR}  # message level -> Qt colour
 DRIFT_LEVEL = {"OK": "ok", "NO_REFERENCE": "warn", "MOVED": "warn", "CARD_MOVED": "error", "LOST": "error"}
 
@@ -197,31 +203,67 @@ class DebugView(QLabel):
         self.setText(debug_text(state))
 
 
-class ProgressView(QWidget):
+class ProgressView(QFrame):
     """The long action of the core that runs (`state["progress"]`: one text
     for the action, steps done, all steps), for example the model load at
-    start: "Loading models:" and a progress bar. Hidden when none runs."""
+    start. A box in the middle of its parent window: the long logo, below it
+    "Loading models..." and a progress bar. Hidden when none runs. It is a
+    child of the main window, not of a layout, so a new layout keeps it."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
+        self.setObjectName("progress")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(
+            f"#progress {{ background: {LOADING_BACK_COLOR}; border-radius: 4px; }}"
+            f"QLabel {{ color: {LOADING_TEXT_COLOR}; font-size: 11px; }}"
+            f"QProgressBar {{ background: {LOADING_BAR_BACK_COLOR}; border: none; border-radius: 2px; }}"
+            f"QProgressBar::chunk {{ background: {LOADING_BAR_COLOR}; border-radius: 2px; }}"
+        )
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 12, 16, 14)
+        column.setSpacing(7)
+        self.logo = QLabel()
+        self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo = QPixmap(str(LOGO_FILE))
+        if not logo.isNull():  # a missing file gives only the text and the bar
+            self.logo.setPixmap(logo.scaledToWidth(logo.width() // 2, Qt.TransformationMode.SmoothTransformation))  # half size
         self.label = QLabel()
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.bar = QProgressBar()
         self.bar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.bar.setTextVisible(False)
-        self.bar.setFixedWidth(160)
-        row.addWidget(self.label)
-        row.addWidget(self.bar)
+        self.bar.setFixedHeight(4)
+        column.addWidget(self.logo)
+        column.addWidget(self.label)
+        column.addWidget(self.bar)
+        if parent is not None:
+            parent.installEventFilter(self)
         self.setVisible(False)
 
-    def show_progress(self, progress: dict[str, Any] | None) -> None:
-        self.setVisible(progress is not None)
-        if progress is None:
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt name)
+        if watched is self.parent() and event.type() == QEvent.Type.Resize:
+            self._center()
+        return False
+
+    def _center(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
             return
-        self.label.setText(f"{progress['text']}:")
+        self.adjustSize()
+        self.move((parent.width() - self.width()) // 2, (parent.height() - self.height()) // 2)
+
+    def show_progress(self, progress: dict[str, Any] | None) -> None:
+        if progress is None:
+            self.setVisible(False)
+            return
+        self.label.setText(f"{progress['text']}...")
         self.bar.setRange(0, max(int(progress["total"]), 1))
         self.bar.setValue(int(progress["done"]))
+        if self.isHidden():
+            self.setVisible(True)
+            self._center()
+            self.raise_()  # above the central widget of a new layout
 
 
 class _ActionList(QListWidget):

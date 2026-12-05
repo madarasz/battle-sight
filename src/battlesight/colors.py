@@ -173,6 +173,10 @@ BADGE_TEXT_COLOR = _get("badge_text")
 SELECTED_ROW_COLOR = _get("selected_row")
 SKULL_ON_COLOR = _get("skull_on")
 SKULL_OFF_COLOR = _get("skull_off")
+LOADING_BACK_COLOR = _get("loading_back")
+LOADING_TEXT_COLOR = _get("loading_text")
+LOADING_BAR_COLOR = _get("loading_bar")
+LOADING_BAR_BACK_COLOR = _get("loading_bar_back")
 SCORE_GRID_COLOR = _get("score_grid")
 
 if _c.keys() - _used:
